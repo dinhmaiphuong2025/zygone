@@ -784,6 +784,7 @@ int main(int argc, char **argv) {
              hidden = argc > 8 && !strcmp(argv[7], "hidden"),
              volume = argc > 7 && !strcmp(argv[7], "volume"),
              keyboard = argc > 7 && !strcmp(argv[7], "keyboard"),
+             extras = argc > 7 && !strcmp(argv[7], "extras"),
              under = argc > 7 && !strcmp(argv[7], "under"),
              sharp = argc > 8 && !strcmp(argv[7], "sharp"),
              kwin = argc > 7 && !strcmp(argv[7], "kwin"),
@@ -792,7 +793,7 @@ int main(int argc, char **argv) {
              gpu_memory = argc > 7 && !pad && !hwpad && !pen && !small &&
                           !late && !gone && !turned && !turning && !viewport &&
                           !pixel && !liar && !menu && !more && !ghost &&
-                          !hidden && !volume && !keyboard &&
+                          !hidden && !volume && !keyboard && !extras &&
                           !(sharp && argc < 10),
              direct = gpu_memory && !strcmp(argv[7], "direct"),
              four = gpu_memory && !strcmp(argv[7], "four");
@@ -1985,6 +1986,49 @@ int main(int argc, char **argv) {
     return failed;
   }
 
+  if (extras) {
+    /* More's new rows: Screenshot asks for a picture and closes the card;
+     * Clipboard flips the setting the daemon keeps. */
+    wl_surface_attach(surface, buffer(width, height, 0xff102030, false), 0, 0);
+    wl_surface_commit(surface);
+    settle(display);
+    const double u = menu_u(width, height);
+    double bx, by, cx, cy;
+    menu_button_at(width, height, 0, MENU_RIGHT, MENU_PLACE, &bx, &by);
+    menu_card_at(width, height, bx, by, &cx, &cy);
+    const int lx = (int)(cx + (MENU_LIST_X + 100) * u),
+              ly = (int)(cy + (MENU_LIST_Y + MENU_ROW_H * 2.5) * u);
+    tap_at(argv[3], (int)bx, (int)by);
+    settle(display);
+    tap_at(argv[3], (int)(cx + (menu_tab_x(MENU_MORE) + MENU_TAB_W / 2.0) * u),
+           (int)(cy + (MENU_TAB_Y + MENU_TAB_H / 2.0) * u));
+    settle(display);
+    finger_at(argv[3], 0, lx, ly, true);
+    for (int i = 1; i <= 5; i++) {
+      finger_at(argv[3], 0, lx, ly - (int)(i * 36 * u), true);
+      usleep(30000);
+    }
+    finger_at(argv[3], 0, -1, 0, true);
+    settle(display);
+    tap_at(argv[3], lx, (int)(cy + (MENU_LIST_Y + MENU_ROW_H * 0.5) * u));
+    settle(display);
+    tap_at(argv[3], (int)bx, (int)by);
+    settle(display);
+    tap_at(argv[3], (int)(cx + (menu_tab_x(MENU_MORE) + MENU_TAB_W / 2.0) * u),
+           (int)(cy + (MENU_TAB_Y + MENU_TAB_H / 2.0) * u));
+    settle(display);
+    finger_at(argv[3], 0, lx, ly, true);
+    for (int i = 1; i <= 5; i++) {
+      finger_at(argv[3], 0, lx, ly - (int)(i * 36 * u), true);
+      usleep(30000);
+    }
+    finger_at(argv[3], 0, -1, 0, true);
+    settle(display);
+    tap_at(argv[3], lx, (int)(cy + (MENU_LIST_Y + MENU_ROW_H * 1.5) * u));
+    settle(display);
+    return failed;
+  }
+
   if (more) {
     /* The menu's More list, on a phone whose camera takes the TOP lines above
      * the glass: Return is at the top, and "Use the camera area" gives the
@@ -2019,7 +2063,7 @@ int main(int argc, char **argv) {
       for (int i = 0; i <= 40; i++) {
         burst[n++] = (struct input_event){.type = EV_ABS,
                                           .code = ABS_MT_POSITION_Y,
-                                          .value = ly - (int)(i * 2 * u)};
+                                          .value = ly - (int)(i * 5 * u)};
         burst[n++] = (struct input_event){.type = EV_SYN, .code = SYN_REPORT};
       }
       burst[n++] = (struct input_event){

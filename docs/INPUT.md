@@ -17,12 +17,16 @@ A thin bar sits on the screen's right edge. Tap it, or swipe in from it, for a c
 | Zoom | Shows it 25 percent smaller or larger, from 50 to 300 |
 | Touch | Touchscreen or touchpad |
 | Speed | The [mouse's speed](#the-mouses-speed), a fifth slower or a quarter faster |
-| More | Android, Keyboard, Use the camera area, Brightness |
+| More | Android, Keyboard, Use the camera area, Screenshot, Clipboard, Brightness |
 
 - **Android** goes back to Android, as Volume Down held for 5 seconds does. Zygone's
   [companion app](INSTALL.md#the-app) brings the desktop back.
 - **Keyboard** shows or hides [Zygone's own keyboard](#zygones-keyboard).
 - **Use the camera area** gives the desktop the strip beside the camera too. Off by default.
+- **Screenshot** saves a PNG of the guest's picture under `/sdcard/Pictures/Zygone`, without the menu or
+  keyboard in it. It works during a takeover too; Android indexes it when its UI is back.
+- **Clipboard** turns text clipboard sync with Android on or off, like `zygone clipboard on|off`. It is off at
+  first; Android's clipboard service is absent during a takeover.
 - **Brightness** of the panel, on Android's own scale. During a takeover it lasts until Android comes back.
 
 Tap beside the card to close it. Hold the bar for half a second to drag it along the edge or to the other edge.

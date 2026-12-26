@@ -25,11 +25,14 @@ struct server_events {
    * Often, every frame. May be NULL. */
   void (*active)(void *data, bool touch);
   /* The guest asked for a setting through its control pipe, or the menu did.
-   * kind is CONTROL_MOUSE, _TOUCHPAD, _TURN, _ZOOM, _BUTTON, _CUTOUT or
-   * _BRIGHTNESS, and value is in its range already. May be NULL. */
+   * kind is CONTROL_MOUSE, _TOUCHPAD, _TURN, _ZOOM, _BUTTON, _CUTOUT,
+   * _BRIGHTNESS or _CLIPBOARD, and value is in its range already. May be NULL.
+   */
   void (*setting)(void *data, int kind, int value);
   /* "Back to Android" in the menu. May be NULL. */
   void (*leave)(void *data);
+  /* "Screenshot" in the menu. May be NULL. */
+  void (*screenshot)(void *data);
   /* Text the guest copied, when clipboard sync is on. May be NULL. */
   void (*clipboard)(void *data, const uint8_t *bytes, size_t size);
   void *data;

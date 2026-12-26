@@ -162,6 +162,11 @@ static void setting(void *data, int kind, int value) {
     panel_camera(panel, value);
     view(panel, panel->turn, panel->zoom);
   }
+  if (kind == CONTROL_CLIPBOARD) {
+    server_clipboard(server, value != 0);
+    printf("clipboard %d\n", value);
+    fflush(stdout);
+  }
 }
 
 /* MENU: Zygone's keyboard, menu and button, laid over the picture as
@@ -294,6 +299,12 @@ static void volume_taps(int fd, void *data) {
 static void leave(void *data) {
   (void)data;
   puts("leave");
+  fflush(stdout);
+}
+
+static void menu_screenshot(void *data) {
+  (void)data;
+  puts("screenshot");
   fflush(stdout);
 }
 
@@ -677,6 +688,7 @@ int main(int argc, char **argv) {
                          &(struct server_events){.picture = picture,
                                                  .setting = setting,
                                                  .leave = leave,
+                                                 .screenshot = menu_screenshot,
                                                  .clipboard = clipboard_out,
                                                  .data = &panel,
                                                  .empty_ms = 2000});

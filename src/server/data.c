@@ -604,8 +604,11 @@ void data_init(struct server *server) {
 }
 
 void server_clipboard(struct server *server, bool on) {
-  if (server->clipboard_on == on)
+  if (server->clipboard_on == on) {
+    if (server->menu.open)
+      menu_draw(server);
     return;
+  }
   server->clipboard_on = on;
   server->clip_have = false;
   server->clip_gen++;
@@ -616,6 +619,8 @@ void server_clipboard(struct server *server, bool on) {
   } else if (server->selection && !server->selection->clip) {
     start_clip_read(server, server->selection);
   }
+  if (server->menu.open)
+    menu_draw(server);
 }
 
 bool server_clipboard_guest_text(const struct server *server) {

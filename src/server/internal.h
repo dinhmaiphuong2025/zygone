@@ -214,7 +214,7 @@ struct server {
     struct canvas card, list, frame;
     struct more {   /* what they show */
       int tab, row; /* the targets pressed: on the card, and in the list */
-      bool osk, camera, under;
+      bool osk, camera, under, clipboard;
       int brightness;
     } more;
     int action, action_tab; /* what act() does, and on which tab */

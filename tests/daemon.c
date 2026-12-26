@@ -383,6 +383,86 @@ static bool screenshot_saved(void) {
   return end == END_GUEST && answered && !strncmp(said, "saved ", 6) && saved;
 }
 
+/* A setting from More: Clipboard is kept, and the screen gets it back. */
+static void clipboard_screen(void) {
+  struct control_message message;
+  says((struct screen_message){.type = SCREEN_PICTURE});
+  while (hears(&message) && message.type != CONTROL_PIN) {
+  }
+  says((struct screen_message){
+      .type = SCREEN_SETTING, .setting = CONTROL_CLIPBOARD, .value = 1});
+  shutdown(4, SHUT_WR);
+  while (hears(&message))
+    *said +=
+        message.type == CONTROL_CLIPBOARD && message.clipboard == 1 ? 1 : 100;
+}
+static bool clipboard_setting(void) {
+  unlink(CLIPBOARD);
+  int value = -1;
+  return visited(clipboard_screen) == END_GUEST && *said == 1 &&
+         kept(CLIPBOARD, &value) && value == 1;
+}
+
+/* More, Screenshot asks the daemon for a file without the command waiting. */
+static void menu_shot_screen(void) {
+  struct control_message message;
+  int fd;
+  says((struct screen_message){.type = SCREEN_PICTURE});
+  for (;;) {
+    if (!hears_fd(&message, &fd))
+      return;
+    if (fd >= 0)
+      close(fd);
+    if (message.type == CONTROL_SHOW || message.type == CONTROL_PIN)
+      break;
+  }
+  says((struct screen_message){.type = SCREEN_TAKE_SHOT});
+  for (;;) {
+    if (!hears_fd(&message, &fd))
+      return;
+    if (message.type == CONTROL_SCREENSHOT && fd >= 0) {
+      if (write(fd, "png", 3) != 3) {
+      }
+      close(fd);
+      says((struct screen_message){
+          .type = SCREEN_SCREENSHOT, .pid = message.pid, .value = 1});
+      break;
+    }
+    if (fd >= 0)
+      close(fd);
+  }
+  shutdown(4, SHUT_WR);
+  while (hears(&message)) {
+  }
+}
+static bool menu_screenshot_saved(void) {
+  const char *dir = "./menu-shots";
+  mkdir(dir, 0755);
+  setenv("ZYGONE_PICTURES", dir, 1);
+  unlink(ANSWER);
+  const enum end end = visited(menu_shot_screen);
+  bool saved = false;
+  DIR *d = opendir(dir);
+  const struct dirent *entry;
+  while (d && (entry = readdir(d))) {
+    if (entry->d_name[0] == '.')
+      continue;
+    char path[PATH_MAX];
+    snprintf(path, sizeof(path), "%s/%s", dir, entry->d_name);
+    char body[4] = "";
+    FILE *png = fopen(path, "re");
+    const size_t got = png ? fread(body, 1, sizeof(body), png) : 0;
+    if (png)
+      fclose(png);
+    saved = got == 3 && !memcmp(body, "png", 3);
+    unlink(path);
+  }
+  if (d)
+    closedir(d);
+  unsetenv("ZYGONE_PICTURES");
+  return end == END_GUEST && saved && access(ANSWER, F_OK) < 0;
+}
+
 /* `zygone takeover` for a desktop that is shown already. */
 static void taken_over(void) {
   struct control_message message;
@@ -585,6 +665,8 @@ static const struct {
     {"a takeover of a desktop that is shown gives it time to restart",
      time_to_restart},
     {"a screenshot request is written through the daemon", screenshot_saved},
+    {"a clipboard setting from More is kept and answered", clipboard_setting},
+    {"More's Screenshot is written through the daemon", menu_screenshot_saved},
     {"400 clients at its start wait for it, and none is lost", crowd},
     {"a client's file of a device is found, and no other is taken", borrows},
     {"one program more than VirGL has servers waits, and all end with it",

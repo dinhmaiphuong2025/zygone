@@ -229,17 +229,24 @@ static bool shot_begin(int screen_fd, char *final, size_t final_size,
   return true;
 }
 
-static void shot_end(bool ok, bool takeover, const char *final,
+static void shot_say(bool reply, const char *message) {
+  if (reply)
+    answer("%s", message);
+  else
+    printf("%s\n", message);
+}
+
+static void shot_end(bool ok, bool takeover, bool reply, const char *final,
                      const char *temporary, char *pending_scan,
                      size_t pending_size) {
   if (!ok) {
     unlink(temporary);
-    answer("refused: the screenshot could not be taken");
+    shot_say(reply, "refused: the screenshot could not be taken");
     return;
   }
   if (rename(temporary, final) < 0) {
     unlink(temporary);
-    answer("refused: the screenshot could not be saved");
+    shot_say(reply, "refused: the screenshot could not be saved");
     return;
   }
   if (media_path(final)) {
@@ -250,7 +257,11 @@ static void shot_end(bool ok, bool takeover, const char *final,
       media_scan(final);
   }
   char shown[PATH_MAX];
-  answer("saved %s", shown_picture(final, shown, sizeof(shown)));
+  const char *path = shown_picture(final, shown, sizeof(shown));
+  if (reply)
+    answer("saved %s", path);
+  else
+    printf("saved %s\n", path);
 }
 
 static bool keep_number(const char *path, int number) {
@@ -271,9 +282,10 @@ static bool keep_setting(int kind, int value) {
       : kind == CONTROL_TURN && value >= 0 && value < 360 && value % 90 == 0
           ? TURN
       : kind == CONTROL_ZOOM && value >= ZOOM_LEAST && value <= ZOOM_MOST ? ZOOM
-      : kind == CONTROL_BUTTON && value >= 0 && value < 2000 ? BUTTON
-      : kind == CONTROL_CUTOUT && (value == 0 || value == 1) ? CUTOUT
-                                                             : NULL;
+      : kind == CONTROL_BUTTON && value >= 0 && value < 2000    ? BUTTON
+      : kind == CONTROL_CUTOUT && (value == 0 || value == 1)    ? CUTOUT
+      : kind == CONTROL_CLIPBOARD && (value == 0 || value == 1) ? CLIPBOARD
+                                                                : NULL;
   return path && keep_number(path, value);
 }
 
@@ -381,7 +393,8 @@ static void send_setting(int screen_fd, int kind, int value) {
                                           .turn = value,
                                           .zoom = value,
                                           .button = value,
-                                          .cutout = value};
+                                          .cutout = value,
+                                          .clipboard = value};
   send_fd(screen_fd, &message, sizeof(message), -1);
 }
 
@@ -800,6 +813,7 @@ static enum end visit(struct daemon *d, int first) {
   bool keys = false;   /* the volume keys are the guest's */
   enum end end = END_GUEST;
   bool shot_busy = false;
+  bool shot_reply = false; /* the screenshot was asked for by the command */
   int shot_seq = 0;
   long long shot_due = 0;
   char shot_final[PATH_MAX] = "", shot_temp[PATH_MAX] = "";
@@ -833,7 +847,7 @@ static enum end visit(struct daemon *d, int first) {
     }
     if (shot_busy && now_ms() >= shot_due) {
       unlink(shot_temp);
-      answer("refused: the screenshot did not finish");
+      shot_say(shot_reply, "refused: the screenshot did not finish");
       shot_busy = false;
     }
     if (ours)
@@ -930,6 +944,7 @@ static enum end visit(struct daemon *d, int first) {
           if (shot_begin(pair[0], shot_final, sizeof(shot_final), shot_temp,
                          sizeof(shot_temp), shot_seq)) {
             shot_busy = true;
+            shot_reply = true;
             shot_due = now_ms() + SHOT_MS;
           } else {
             answer("refused: the screenshot could not be written");
@@ -995,7 +1010,7 @@ static enum end visit(struct daemon *d, int first) {
     }
     if (message.type == SCREEN_SCREENSHOT) {
       if (shot_busy && message.pid == shot_seq) {
-        shot_end(message.value != 0, ours, shot_final, shot_temp,
+        shot_end(message.value != 0, ours, shot_reply, shot_final, shot_temp,
                  d->pending_scan, sizeof(d->pending_scan));
         shot_busy = false;
       }
@@ -1019,6 +1034,24 @@ static enum end visit(struct daemon *d, int first) {
         hide(pair[0], &input, &floor_until);
         hidden = true;
         keys = false;
+      }
+      continue;
+    }
+    if (message.type == SCREEN_TAKE_SHOT) {
+      if (!shown || hidden)
+        shot_say(false, "refused: no desktop is shown");
+      else if (shot_busy)
+        shot_say(false, "refused: a screenshot is being saved");
+      else {
+        shot_seq++;
+        if (shot_begin(pair[0], shot_final, sizeof(shot_final), shot_temp,
+                       sizeof(shot_temp), shot_seq)) {
+          shot_busy = true;
+          shot_reply = false;
+          shot_due = now_ms() + SHOT_MS;
+        } else {
+          shot_say(false, "refused: the screenshot could not be written");
+        }
       }
       continue;
     }
@@ -1061,7 +1094,8 @@ static enum end visit(struct daemon *d, int first) {
   }
   if (shot_busy) {
     unlink(shot_temp);
-    answer("refused: the desktop left before the screenshot finished");
+    shot_say(shot_reply,
+             "refused: the desktop left before the screenshot finished");
     shot_busy = false;
   }
   floor_release("");

@@ -41,6 +41,8 @@ enum target {
   BRIGHTER,
   CUTOUT,
   KEYBOARD_ROW,
+  SCREENSHOT_ROW,
+  CLIPBOARD_ROW,
   SCROLL, /* a finger that went down on the list and moved: it scrolls */
 };
 
@@ -68,6 +70,8 @@ enum glyph {
   SUN,
   NOTCH,    /* a phone with its camera's notch */
   KEYBOARD, /* a keyboard's outline, its keys and space */
+  SHOT,     /* a picture frame, with a hill and a sun */
+  PASTE,    /* two sheets of paper */
 };
 
 /* A glyph drawn on a 24 by 24 grid, the box's top left at x, y. ground is the
@@ -176,6 +180,17 @@ static void glyph(const struct canvas *c, enum glyph which, double x, double y,
     for (int i = 0; i < 4; i++)
       draw_circle(c, x + (6 + 4 * i) * s, y + 10 * s, s, ink);
     LINE(8, 14, 16, 14, 2);
+    break;
+  case SHOT:
+    OUTLINE(3, 5, 21, 19, 2.5, 1.75);
+    draw_circle(c, x + 8 * s, y + 9.5 * s, 1.5 * s, ink);
+    LINE(5.5, 16.5, 10, 12, 1.75);
+    LINE(10, 12, 14, 16, 1.75);
+    LINE(14, 16, 17, 13.5, 1.75);
+    break;
+  case PASTE:
+    OUTLINE(8, 3, 19, 16, 2, 1.75);
+    OUTLINE(4, 7, 15, 20, 2, 1.75);
     break;
   }
 #undef LINE
@@ -376,6 +391,16 @@ static void more_row(const struct canvas *c, const struct server *server,
     switch_row(c, u, t, target == CUTOUT, NOTCH,
                camera ? "Use the camera area" : "No camera cutout", camera,
                under_camera(panel));
+  } else if (row == 3) {
+    const bool pressed = target == SCREENSHOT_ROW;
+    if (pressed)
+      draw_round_rect(c, 0, t * u, MENU_LIST_W * u, MENU_ROW_H * u, 10 * u,
+                      draw_colour(KEY, 0.60));
+    glyph(c, SHOT, 12 * u, (t + 14) * u, 20 * u, draw_colour(LABEL, 1), sheet);
+    text_from(c, u, 44, t + 24, 14, 130, draw_colour(INK, 1), "Screenshot");
+  } else if (row == 4) {
+    switch_row(c, u, t, target == CLIPBOARD_ROW, PASTE, "Clipboard", true,
+               server->clipboard_on);
   } else {
     const int percent = server->menu.brightness;
     char value[16];
@@ -410,7 +435,9 @@ static void row_again(const struct server *server, double u, int target,
   const int row = target == LEAVE                          ? 0
                   : target == KEYBOARD_ROW                 ? 1
                   : target == CUTOUT                       ? 2
-                  : target == DIMMER || target == BRIGHTER ? 3
+                  : target == SCREENSHOT_ROW               ? 3
+                  : target == CLIPBOARD_ROW                ? 4
+                  : target == DIMMER || target == BRIGHTER ? 5
                                                            : -1;
   if (row < 0)
     return;
@@ -486,7 +513,7 @@ static bool more_again(struct server *server, double u, int w, int h,
   if (!card->pixels || card->width != w || card->height != h ||
       was->tab != now->tab || was->osk != now->osk ||
       was->camera != now->camera || was->under != now->under ||
-      was->brightness != now->brightness ||
+      was->clipboard != now->clipboard || was->brightness != now->brightness ||
       !canvas_size(&server->menu.frame, w, h))
     return false;
   if (was->row != now->row) {
@@ -511,6 +538,7 @@ static void draw_card(struct server *server) {
                             .osk = server->osk.shown,
                             .camera = has_camera(panel),
                             .under = under_camera(panel),
+                            .clipboard = server->clipboard_on,
                             .brightness = server->menu.brightness};
   if (tab == MENU_MORE && more_again(server, u, w, h, &more))
     return;
@@ -720,10 +748,14 @@ static int card_target(const struct server *server, double x, double y) {
       return KEYBOARD_ROW;
     if (row == 2 && has_camera(server->panel))
       return CUTOUT;
-    if (row == 3 && fabs(x - MENU_DIMMER_X) <= 22 &&
+    if (row == 3)
+      return SCREENSHOT_ROW;
+    if (row == 4)
+      return CLIPBOARD_ROW;
+    if (row == 5 && fabs(x - MENU_DIMMER_X) <= 22 &&
         percent > MENU_BRIGHTNESS_LEAST)
       return DIMMER;
-    if (row == 3 && fabs(x - MENU_BRIGHTER_X) <= 22 && percent > 0 &&
+    if (row == 5 && fabs(x - MENU_BRIGHTER_X) <= 22 && percent > 0 &&
         percent < 100)
       return BRIGHTER;
   }
@@ -793,6 +825,13 @@ static void act(void *data) {
   if (action == LEAVE) {
     if (server->events.leave)
       server->events.leave(server->events.data);
+  } else if (action == SCREENSHOT_ROW) {
+    server->menu.open = false;
+    menu_draw(server);
+    if (server->events.screenshot)
+      server->events.screenshot(server->events.data);
+  } else if (action == CLIPBOARD_ROW) {
+    ask(server, CONTROL_CLIPBOARD, !server->clipboard_on);
   } else if (action == DIMMER || action == BRIGHTER) {
     const int now = server->menu.brightness;
     ask(server, CONTROL_BRIGHTNESS,
@@ -961,6 +1000,7 @@ void menu_finger(struct server *server, bool down, double x, double y) {
   /* A choice stays pressed until zygone's answer draws it made: drawn plain
    * in between, it flashed off first. */
   const bool choice = target == CUTOUT || target == KEYBOARD_ROW ||
+                      target == CLIPBOARD_ROW ||
                       ((target == TOUCHSCREEN || target == TOUCHPAD) &&
                        server->pad.on != (target == TOUCHPAD));
   if (!choice || target != lifted)

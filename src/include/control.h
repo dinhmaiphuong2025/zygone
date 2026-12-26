@@ -13,13 +13,14 @@
  * zygone answers with CONTROL_SHOW once the panel is ours, and sends the others
  * after that. But CONTROL_CLIENT comes first of all, CONTROL_GPU any time, as
  * the answer to SCREEN_GPU, and so do the settings: a command, the menu or the
- * guest may change them. */
+ * guest may change them. The menu may also ask for a screenshot. */
 enum screen_type {
   SCREEN_PICTURE,
   SCREEN_GPU,        /* this guest program draws with the GPU */
   SCREEN_ACTIVE,     /* a frame or a touch, at most every ACTIVE_MS */
   SCREEN_SETTING,    /* the guest asked for one through its control pipe */
   SCREEN_LEAVE,      /* "Back to Android" in the menu */
+  SCREEN_TAKE_SHOT,  /* "Screenshot" in the menu */
   SCREEN_SCREENSHOT, /* answer to CONTROL_SCREENSHOT: value is 1 if written */
 };
 
@@ -41,7 +42,8 @@ struct screen_message {
   int32_t type;
   int32_t pid;     /* GPU */
   int32_t setting; /* SETTING: CONTROL_MOUSE, _TOUCHPAD, _TURN, _ZOOM,
-                      _BUTTON or _CUTOUT, from the control pipe or the menu */
+                      _BUTTON, _CUTOUT or _CLIPBOARD, from the control pipe
+                      or the menu */
   int32_t value;   /* SETTING: in that one's own field's range */
 };
 

@@ -146,6 +146,11 @@ check "Brightness's plus asked for 70 %, from 60" grep -q "^brightness 70$" "$T/
 MENU=1 server
 check "Zygone's keyboard: from More, the window above it, Shift, Ctrl, a held layer, Caps, Hide" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H keyboard
 check "the server ends after it" ended
+MENU=1 server
+check "More's Screenshot and Clipboard rows" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H extras
+check "the server ends after it" ended
+check "Screenshot asked the server" grep -q "^screenshot$" "$T/log"
+check "Clipboard asked for 1" grep -q "^clipboard 1$" "$T/log"
 MENU=1 TURN=90 server
 check "Zygone's keyboard on a panel turned 90" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H keyboard 90
 check "the server ends after it" ended

@@ -134,6 +134,10 @@ static void leave(void *data) {
   tell(data, (struct screen_message){.type = SCREEN_LEAVE});
 }
 
+static void menu_screenshot(void *data) {
+  tell(data, (struct screen_message){.type = SCREEN_TAKE_SHOT});
+}
+
 static long long now_ms(void) {
   struct timespec now;
   clock_gettime(CLOCK_MONOTONIC, &now);
@@ -478,6 +482,7 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
                                             .active = active,
                                             .setting = setting,
                                             .leave = leave,
+                                            .screenshot = menu_screenshot,
                                             .clipboard = clipboard_to_host,
                                             .data = &screen,
                                             .empty_ms = empty_ms});
