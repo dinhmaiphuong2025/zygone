@@ -245,14 +245,26 @@ process applies them at once.
 a touchpad,
 `touchpad.c`, whose swipes, pinches and holds go out through `zwp_pointer_gestures_v1` 3, `gestures.c`), one
 `wl_output` 4, `wp_presentation`, `wp_viewporter`, `wp_fractional_scale_v1`, `wp_single_pixel_buffer_manager_v1`,
-`zwp_pointer_constraints_v1` (its locks are never turned on), `wl_data_device_manager` 3, and `zwp_linux_dmabuf_v1` 4
+`zwp_pointer_constraints_v1` (its locks are never turned on),   `wl_data_device_manager` 3, and `zwp_linux_dmabuf_v1` 4
 on a phone with a render node.
+- Copy and paste between the guest's clients works as before. When `zygone clipboard on` (`CLIPBOARD` in
+  `/data/local/zygone`), `data.c` also asks the current source for its UTF-8 text through a pipe, capped at
+  `ZG_CLIP_MAX` (256 KiB). The screen process hands that text to Android's clipboard service through
+  `java/zygone/Clipboard.java`, and text copied on Android becomes a server-owned selection that offers
+  `text/plain;charset=utf-8`, `text/plain` and `UTF8_STRING`. Writes to a guest's pipe go through the event loop,
+  at most 16 at once; a newer selection cancels the read before it. The same text is suppressed in both
+  directions, and sync is off by default because the guest is not trusted.
+- `zygone screenshot` asks the daemon, which opens a temporary file under `/data/media/0/Pictures/Zygone` and
+  passes the descriptor in `CONTROL_SCREENSHOT`. The screen process composes the guest's scene with `render()`,
+  encodes a PNG with zlib (`shot.c`) and answers `SCREEN_SCREENSHOT`; the daemon renames the file on success and
+  asks MediaStore to index it when Android's UI is up. The menu, keyboard and button layers are not included.
 
 - Every window gets the whole panel. A desktop is one window.
 - A window that draws at a whole scale, up to 8, gets the panel in its own units, and its pixels are the panel's. So a desktop's
   own scale setting works, in whole numbers.
 - Copy and paste works between clients (`data.c`): the client whose window has the keyboard is offered the
-  selection, and the bytes go through a pipe from one client to the other. Drag and drop does not: each window has
+  selection, and the bytes go through a pipe from one client to the other. Android clipboard sync is described
+  above. Drag and drop does not: each window has
   the whole panel, so a drag has no other client's window to land on, and a desktop drags between its own windows
   itself. A source given to `start_drag` is cancelled at once. A source keeps at most 64 mime types of up to 255
   bytes, and the rest are not offered.

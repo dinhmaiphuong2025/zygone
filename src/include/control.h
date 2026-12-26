@@ -16,15 +16,18 @@
  * guest may change them. */
 enum screen_type {
   SCREEN_PICTURE,
-  SCREEN_GPU,     /* this guest program draws with the GPU */
-  SCREEN_ACTIVE,  /* a frame or a touch, at most every ACTIVE_MS */
-  SCREEN_SETTING, /* the guest asked for one through its control pipe */
-  SCREEN_LEAVE,   /* "Back to Android" in the menu */
+  SCREEN_GPU,        /* this guest program draws with the GPU */
+  SCREEN_ACTIVE,     /* a frame or a touch, at most every ACTIVE_MS */
+  SCREEN_SETTING,    /* the guest asked for one through its control pipe */
+  SCREEN_LEAVE,      /* "Back to Android" in the menu */
+  SCREEN_SCREENSHOT, /* answer to CONTROL_SCREENSHOT: value is 1 if written */
 };
 
 /* InputDispatcher pokes the power HAL no more often for Android's own touches.
  */
 #define ACTIVE_MS 100
+/* Text larger than this is not synced between the guest and Android. */
+#define ZG_CLIP_MAX (256u * 1024u)
 
 /* What zygone mouse takes, in percent. */
 #define MOUSE_LEAST 10
@@ -63,6 +66,10 @@ enum control_type {
   CONTROL_EMPTY,    /* how long the panel stays the guest's with no window */
   CONTROL_BRIGHTNESS, /* never sent: a setting the screen process makes
                          itself, in percent */
+  CONTROL_SCREENSHOT, /* with the descriptor of the PNG file to fill; pid is
+                         the shot's number, which SCREEN_SCREENSHOT returns */
+  CONTROL_CLIPBOARD,  /* clipboard sync on or off, and whether to read Android's
+                         current clipboard too */
 };
 
 /* A real touchpad: where its axes begin and how long they are, in its own
@@ -99,6 +106,7 @@ struct control_message {
   int32_t zoom;                     /* ZOOM: percent, ZOOM_LEAST to ZOOM_MOST */
   int32_t
       button; /* BUTTON: how far down, 0 to 999, and 1000 more on the right */
+  int32_t clipboard; /* CLIPBOARD: 1 on, 0 off */
 };
 
 #endif

@@ -100,6 +100,16 @@ server
 check "copy in one client, paste in the other when it has the keyboard" timeout 20 "$BIN/clipboard" "$T/socket"
 check "the server ends after them" ended
 
+mkfifo "$T/hostin"
+CLIP_OUT="$T/hostout" CLIP_IN="$T/hostin" server
+check "clipboard sync: guest to host, host to guest, and no echo" timeout 20 "$BIN/clipboard_sync" "$T/socket" "$T/hostout" "$T/hostin"
+check "the server ends after it" ended
+
+SHOT="$T/shot.png" server
+check "Clawd runs for a screenshot" timeout 10 "$BIN/clawd" "$T/socket" 2
+check "the server still writes a PNG screenshot" python3 tests/test_shot.py "$T/shot.png" $W $H
+check "the server ends after the screenshot" ended
+
 server
 check "a scaled window: size, pixels, touch, mouse" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H
 check "the server ends after it" ended

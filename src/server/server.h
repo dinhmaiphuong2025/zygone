@@ -5,6 +5,8 @@
 
 #include "panel.h"
 
+#include <stddef.h>
+
 struct server;
 
 /* One line for the log: logcat's tag zygone on a phone, stderr in the tests.
@@ -28,6 +30,8 @@ struct server_events {
   void (*setting)(void *data, int kind, int value);
   /* "Back to Android" in the menu. May be NULL. */
   void (*leave)(void *data);
+  /* Text the guest copied, when clipboard sync is on. May be NULL. */
+  void (*clipboard)(void *data, const uint8_t *bytes, size_t size);
   void *data;
   /* How long the panel stays ours with no window. Desktops restart parts of
    * themselves. */
@@ -59,6 +63,19 @@ void server_hide(struct server *server);
 void server_volume(struct server *server, bool up);
 /* The panel's brightness in percent, 1 to 100, as the menu shows it. */
 void server_brightness(struct server *server, int percent);
+/* Writes the guest's picture as a PNG to fd, which it always closes. Zygone's
+ * own menu and keyboard are not part of it. */
+bool server_screenshot(struct server *server, int fd);
+/* Turns clipboard sync on or off. When on, a guest's text selection is read and
+ * handed to events.clipboard, and server_clipboard_from_host() becomes the
+ * guest's selection. Off by default. */
+void server_clipboard(struct server *server, bool on);
+/* True when the guest's current selection has a text mime we can read. */
+bool server_clipboard_guest_text(const struct server *server);
+/* Android copied text. Ignored while sync is off, or when it is the echo of
+ * what this server just handed to Android. */
+void server_clipboard_from_host(struct server *server, const void *bytes,
+                                size_t size);
 /* The panel's size or turn changed: windows and outputs are told. */
 void server_resized(struct server *server);
 /* fd gives struct input_event from a multi-touch screen whose axes end at max_x

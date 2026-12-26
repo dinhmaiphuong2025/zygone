@@ -10,6 +10,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -35,9 +36,11 @@
 #define ZOOM ZG_DIR "/zoom"         /* percent it is shown larger */
 #define BUTTON ZG_DIR "/button"     /* where the menu's button was put */
 #define CUTOUT ZG_DIR "/cutout"     /* 1: the picture goes under the camera */
-#define REQUEST ZG_DIR "/request"   /* what `zygone takeover` asks the daemon */
-#define ANSWER ZG_DIR "/answer"     /* and what the daemon answered */
-#define SHOWN "shown"               /* its yes to `zygone show` */
+/* 1: sync text with Android's clipboard */
+#define CLIPBOARD ZG_DIR "/clipboard"
+#define REQUEST ZG_DIR "/request" /* what `zygone takeover` asks the daemon */
+#define ANSWER ZG_DIR "/answer"   /* and what the daemon answered */
+#define SHOWN "shown"             /* its yes to `zygone show` */
 
 /* A refused guest that connects again and again adds a line each time, some
  * megabytes a second, until /data is full. */
@@ -81,9 +84,18 @@
  */
 #define RESTORE_SECONDS 120
 #define RESTORE_AT_BOOT_SECONDS 600
+/* A screenshot is encoded synchronously in the screen process before it says
+ * done. Leave room for a busy phone, but do not leave the CLI waiting for ever.
+ */
+#define SHOT_MS 25000
+/* Android's media_rw uid and gid, used when writing into /data/media/0. */
+#define AID_MEDIA_RW 1023
 
 static sigset_t blocked;
 static bool logging; /* standard output is LOG */
+
+__attribute__((format(printf, 1, 2))) static void answer(const char *format,
+                                                         ...);
 
 /* The screen process writes there too, so the file is looked at, not what we
  * write. */
@@ -100,6 +112,145 @@ static bool kept(const char *path, int32_t *number) {
   if (file)
     fclose(file);
   return found;
+}
+
+/* The guest's pictures go where Android's Gallery can see them: the backing
+ * store of internal storage. Tests point ZYGONE_PICTURES elsewhere. */
+static const char *picture_dir(void) {
+  const char *dir = getenv("ZYGONE_PICTURES");
+  return dir && *dir ? dir : ZG_PICTURES;
+}
+
+static bool media_path(const char *path) {
+  return !strncmp(path, "/data/media/0/", strlen("/data/media/0/"));
+}
+
+static bool make_dirs(const char *path) {
+  char copy[PATH_MAX];
+  if (strlen(path) >= sizeof(copy))
+    return false;
+  strcpy(copy, path);
+  for (char *p = copy + 1; *p; p++) {
+    if (*p != '/')
+      continue;
+    *p = '\0';
+    if (mkdir(copy, 0775) < 0 && errno != EEXIST)
+      return false;
+    *p = '/';
+  }
+  if (mkdir(copy, 0775) < 0 && errno != EEXIST)
+    return false;
+  struct stat st;
+  return stat(copy, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+/* A file under /data/media/0 has to look like media to Android's FUSE and
+ * MediaProvider: media_rw owns it, and it is readable by the gallery. */
+static void media_own(const char *path, int fd) {
+  if (!media_path(path))
+    return;
+  if (fd >= 0) {
+    fchmod(fd, 0664);
+    (void)fchown(fd, AID_MEDIA_RW, AID_MEDIA_RW);
+  } else {
+    chmod(path, 0664);
+    (void)chown(path, AID_MEDIA_RW, AID_MEDIA_RW);
+  }
+}
+
+/* Tell MediaStore about a file that did not come through its own APIs. In a
+ * takeover there is no system_server, so the caller queues this for the way
+ * back. */
+static void media_scan(const char *path) {
+  if (!media_path(path))
+    return;
+  char uri[PATH_MAX + 16];
+  if (snprintf(uri, sizeof(uri), "file://%s", path) >= (int)sizeof(uri))
+    return;
+  RUN(NULL, 0, "am", "broadcast", "-a",
+      "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", uri);
+  RUN(NULL, 0, "restorecon", path);
+}
+
+static const char *shown_picture(const char *path, char *out, size_t size) {
+  const char *prefix = "/data/media/0/";
+  if (!strncmp(path, prefix, strlen(prefix)))
+    snprintf(out, size, "/sdcard/%s", path + strlen(prefix));
+  else
+    snprintf(out, size, "%s", path);
+  return out;
+}
+
+/* Makes the file and hands its open descriptor to the screen process, which
+ * writes the PNG and closes it. The daemon keeps the path to rename on
+ * success. */
+static bool shot_begin(int screen_fd, char *final, size_t final_size,
+                       char *temporary, size_t temporary_size, int seq) {
+  const char *dir = picture_dir();
+  if (!make_dirs(dir))
+    return false;
+  if (media_path(dir))
+    (void)chown(dir, AID_MEDIA_RW, AID_MEDIA_RW);
+  time_t now = time(NULL);
+  struct tm local;
+  localtime_r(&now, &local);
+  char stem[64];
+  strftime(stem, sizeof(stem), "zygone-%Y%m%d-%H%M%S", &local);
+  bool free_name = false;
+  for (int i = 0; i < 1000; i++) {
+    if (i)
+      snprintf(final, final_size, "%s/%s-%d.png", dir, stem, i);
+    else
+      snprintf(final, final_size, "%s/%s.png", dir, stem);
+    if (access(final, F_OK) < 0 && errno == ENOENT) {
+      free_name = true;
+      break;
+    }
+  }
+  if (!free_name)
+    return false;
+  if (snprintf(temporary, temporary_size, "%s/.zygone-XXXXXX", dir) >=
+      (int)temporary_size)
+    return false;
+  const int fd = mkstemp(temporary);
+  if (fd < 0) {
+    unlink(temporary);
+    return false;
+  }
+  media_own(final, fd);
+  const struct control_message message = {.type = CONTROL_SCREENSHOT,
+                                          .pid = seq};
+  const bool sent = send_fd(screen_fd, &message, sizeof(message), fd);
+  close(fd);
+  if (!sent) {
+    unlink(temporary);
+    return false;
+  }
+  return true;
+}
+
+static void shot_end(bool ok, bool takeover, const char *final,
+                     const char *temporary, char *pending_scan,
+                     size_t pending_size) {
+  if (!ok) {
+    unlink(temporary);
+    answer("refused: the screenshot could not be taken");
+    return;
+  }
+  if (rename(temporary, final) < 0) {
+    unlink(temporary);
+    answer("refused: the screenshot could not be saved");
+    return;
+  }
+  if (media_path(final)) {
+    media_own(final, -1);
+    if (takeover)
+      snprintf(pending_scan, pending_size, "%s", final);
+    else
+      media_scan(final);
+  }
+  char shown[PATH_MAX];
+  answer("saved %s", shown_picture(final, shown, sizeof(shown)));
 }
 
 static bool keep_number(const char *path, int number) {
@@ -203,7 +354,8 @@ static void send_mouse(int screen_fd) {
                          turn = {.type = CONTROL_TURN},
                          zoom = {.type = CONTROL_ZOOM},
                          button = {.type = CONTROL_BUTTON},
-                         cutout = {.type = CONTROL_CUTOUT};
+                         cutout = {.type = CONTROL_CUTOUT},
+                         clipboard = {.type = CONTROL_CLIPBOARD};
   if (kept(MOUSE, &speed.speed))
     send_fd(screen_fd, &speed, sizeof(speed), -1);
   if (kept(TOUCHPAD, &pad.touchpad))
@@ -216,6 +368,8 @@ static void send_mouse(int screen_fd) {
     send_fd(screen_fd, &button, sizeof(button), -1);
   if (kept(CUTOUT, &cutout.cutout))
     send_fd(screen_fd, &cutout, sizeof(cutout), -1);
+  if (kept(CLIPBOARD, &clipboard.clipboard))
+    send_fd(screen_fd, &clipboard, sizeof(clipboard), -1);
 }
 
 /* Only the one that was asked for. A tap of four fingers makes the touchscreen
@@ -322,7 +476,8 @@ struct daemon {
   bool restarts;       /* that init ended: the guest comes back */
   long long restarts_since;
   char request[128]; /* the container a visit ended for, to take over */
-  pid_t let[64];     /* the clients let in this visit, for the GPU */
+  char pending_scan[PATH_MAX]; /* a screenshot saved during a takeover */
+  pid_t let[64];               /* the clients let in this visit, for the GPU */
   unsigned long long let_start[64]; /* when each began: a pid comes again */
   int let_count;
 };
@@ -560,26 +715,31 @@ __attribute__((format(printf, 1, 2))) static void answer(const char *format,
   printf("%.*s", (int)length + 1, text);
 }
 
-/* What `zygone takeover` asked, with its container's name or "": false when
- * nothing was, and the signal was `zygone show`. */
-static bool take_request(char *name, size_t size) {
+/* What the last request asked for: takeover (with its container's name, "" for
+ * whichever desktop is shown), screenshot, or nothing (`zygone show`). */
+enum request { REQUEST_NONE, REQUEST_TAKEOVER, REQUEST_SCREENSHOT };
+static enum request take_request(char *name, size_t size) {
   char line[160] = "";
   FILE *file = fopen(REQUEST, "re");
   if (!file)
-    return false;
+    return REQUEST_NONE;
   const bool read_one = fgets(line, sizeof(line), file) != NULL;
   fclose(file);
   unlink(REQUEST);
-  if (!read_one || strncmp(line, "takeover", 8) != 0)
-    return false;
+  if (!read_one)
+    return REQUEST_NONE;
   line[strcspn(line, "\n")] = '\0';
+  if (!strcmp(line, "screenshot"))
+    return REQUEST_SCREENSHOT;
+  if (strncmp(line, "takeover", 8) != 0)
+    return REQUEST_NONE;
   if ((size_t)snprintf(name, size, "%s", line[8] == ' ' ? line + 9 : "") >=
       size) {
     /* Cut short, it would name another container, or none. */
     answer("refused: a container's name is at most %zu bytes", size - 1);
-    return false;
+    return REQUEST_NONE;
   }
-  return true;
+  return REQUEST_TAKEOVER;
 }
 
 /* ColorOS's refresh rate switch, which the screen process holds while the
@@ -639,6 +799,10 @@ static enum end visit(struct daemon *d, int first) {
   bool shown = false;  /* a window was shown: the screen ends after the last */
   bool keys = false;   /* the volume keys are the guest's */
   enum end end = END_GUEST;
+  bool shot_busy = false;
+  int shot_seq = 0;
+  long long shot_due = 0;
+  char shot_final[PATH_MAX] = "", shot_temp[PATH_MAX] = "";
 
   for (bool done = false; !done;) {
     trim_log();
@@ -657,6 +821,8 @@ static enum end visit(struct daemon *d, int first) {
       wait = held_since + HOLD_MS - now;
     if (floor_until && floor_until - now < wait)
       wait = floor_until - now;
+    if (shot_busy && shot_due - now < wait)
+      wait = shot_due - now;
     if (poll(fds, (nfds_t)(4 + input.key_count), wait > 0 ? (int)wait : 0) <
             0 &&
         errno != EINTR)
@@ -664,6 +830,11 @@ static enum end visit(struct daemon *d, int first) {
     if (floor_until && now_ms() >= floor_until) {
       floor_release("");
       floor_until = 0;
+    }
+    if (shot_busy && now_ms() >= shot_due) {
+      unlink(shot_temp);
+      answer("refused: the screenshot did not finish");
+      shot_busy = false;
     }
     if (ours)
       takeover_tick();
@@ -748,49 +919,66 @@ static enum end visit(struct daemon *d, int first) {
       send_mouse(pair[0]);
     } else if (signalled && info.ssi_signo == SIGUSR2) {
       char name[sizeof(d->request)];
-      const bool asked = take_request(name, sizeof(name));
-      if (hidden && (!asked || !*name)) { /* `zygone show`, or a takeover */
-        printf("showing the guest again\n");
-        keys = show_again(pair[0], &input);
-        hidden = false;
-      }
-      if (!asked)
-        answer(shown ? SHOWN : "the desktop has no window yet");
-      if (asked && ours) {
-        answer("refused: a takeover runs already");
-      } else if (asked && !*name) {
-        if (takeover_allowed()) {
-          answer("taking over, for the desktop that is shown");
-          const int level = take_over(NULL);
-          if (level < 0) /* nothing was stopped */
-            continue;
-          backlight = level;
-          ours = true;
-          /* Android's way back takes half a minute: a desktop that restarts
-           * gets the time it has in every other takeover. */
-          send_fd(pair[0],
-                  &(const struct control_message){.type = CONTROL_EMPTY,
-                                                  .empty_ms = EMPTY_BOOTED_MS},
-                  sizeof(struct control_message), -1);
-          /* SurfaceFlinger turned the panel off and on, without its light,
-           * and Android may have switched the touchscreen off on its way */
-          power(pair[0], true, backlight);
-          input_wake_touch(&input);
-          keys = guest_keys(pair[0], &input, true);
-        } else {
-          answer("refused: it is not safe now, see " LOG);
+      const enum request what = take_request(name, sizeof(name));
+      if (what == REQUEST_SCREENSHOT) {
+        if (!shown || hidden)
+          answer("refused: no desktop is shown");
+        else if (shot_busy)
+          answer("refused: a screenshot is being saved");
+        else {
+          shot_seq++;
+          if (shot_begin(pair[0], shot_final, sizeof(shot_final), shot_temp,
+                         sizeof(shot_temp), shot_seq)) {
+            shot_busy = true;
+            shot_due = now_ms() + SHOT_MS;
+          } else {
+            answer("refused: the screenshot could not be written");
+          }
         }
-      } else if (asked) {
-        /* Only for the container whose desktop is shown: it restarts. */
-        const pid_t init = container_pid(name);
-        if (init <= 0 || ns_of(init) != d->owner.ns) {
-          answer("refused: another guest's desktop is shown, end it first");
-        } else if (!container_known(name) || !takeover_allowed()) {
-          answer("refused: it is not safe now, see " LOG);
-        } else {
-          snprintf(d->request, sizeof(d->request), "%s", name);
-          end = END_TAKEOVER;
-          done = true;
+      } else if (what == REQUEST_TAKEOVER || what == REQUEST_NONE) {
+        if (hidden && (what == REQUEST_NONE || !*name)) {
+          printf("showing the guest again\n");
+          keys = show_again(pair[0], &input);
+          hidden = false;
+        }
+        if (what == REQUEST_NONE)
+          answer(shown ? SHOWN : "the desktop has no window yet");
+        if (what == REQUEST_TAKEOVER && ours) {
+          answer("refused: a takeover runs already");
+        } else if (what == REQUEST_TAKEOVER && !*name) {
+          if (takeover_allowed()) {
+            answer("taking over, for the desktop that is shown");
+            const int level = take_over(NULL);
+            if (level < 0) /* nothing was stopped */
+              continue;
+            backlight = level;
+            ours = true;
+            /* Android's way back takes half a minute: a desktop that restarts
+             * gets the time it has in every other takeover. */
+            send_fd(pair[0],
+                    &(const struct control_message){
+                        .type = CONTROL_EMPTY, .empty_ms = EMPTY_BOOTED_MS},
+                    sizeof(struct control_message), -1);
+            /* SurfaceFlinger turned the panel off and on, without its light,
+             * and Android may have switched the touchscreen off on its way */
+            power(pair[0], true, backlight);
+            input_wake_touch(&input);
+            keys = guest_keys(pair[0], &input, true);
+          } else {
+            answer("refused: it is not safe now, see " LOG);
+          }
+        } else if (what == REQUEST_TAKEOVER) {
+          /* Only for the container whose desktop is shown: it restarts. */
+          const pid_t init = container_pid(name);
+          if (init <= 0 || ns_of(init) != d->owner.ns) {
+            answer("refused: another guest's desktop is shown, end it first");
+          } else if (!container_known(name) || !takeover_allowed()) {
+            answer("refused: it is not safe now, see " LOG);
+          } else {
+            snprintf(d->request, sizeof(d->request), "%s", name);
+            end = END_TAKEOVER;
+            done = true;
+          }
         }
       }
     } else if (fds[1].revents) {
@@ -803,6 +991,14 @@ static enum end visit(struct daemon *d, int first) {
     if (recv(pair[0], &message, sizeof(message), 0) !=
         (ssize_t)sizeof(message)) {
       done = true; /* the last window is gone, or the screen process is */
+      continue;
+    }
+    if (message.type == SCREEN_SCREENSHOT) {
+      if (shot_busy && message.pid == shot_seq) {
+        shot_end(message.value != 0, ours, shot_final, shot_temp,
+                 d->pending_scan, sizeof(d->pending_scan));
+        shot_busy = false;
+      }
       continue;
     }
     if (message.type == SCREEN_GPU) {
@@ -862,6 +1058,11 @@ static enum end visit(struct daemon *d, int first) {
     if (ours)
       input_wake_touch(&input);
     keys = guest_keys(pair[0], &input, ours);
+  }
+  if (shot_busy) {
+    unlink(shot_temp);
+    answer("refused: the desktop left before the screenshot finished");
+    shot_busy = false;
   }
   floor_release("");
   if (asleep) {
@@ -969,6 +1170,10 @@ static void takeover_end(struct daemon *d) {
   }
   give_back(); /* which stops the container first, if there is one */
   rotation_release_wait(RESTORE_SECONDS); /* held from before the takeover */
+  if (d->pending_scan[0]) {
+    media_scan(d->pending_scan);
+    d->pending_scan[0] = '\0';
+  }
   d->taken = false;
   d->container[0] = '\0';
   d->init = -1;
@@ -1094,12 +1299,17 @@ static int serve(struct daemon *d) {
           (info.ssi_signo != SIGUSR1 && info.ssi_signo != SIGUSR2))
         break;
       char name[sizeof(d->request)];
-      if (info.ssi_signo == SIGUSR2 && take_request(name, sizeof(name))) {
+      const enum request what = info.ssi_signo == SIGUSR2
+                                    ? take_request(name, sizeof(name))
+                                    : REQUEST_NONE;
+      if (what == REQUEST_TAKEOVER) {
         if (d->taken)
           answer("refused: a takeover runs already");
         else
           takeover_begin(d, name);
         idle_since = now_ms();
+      } else if (what == REQUEST_SCREENSHOT) {
+        answer("refused: no desktop is shown");
       } else if (info.ssi_signo == SIGUSR2) {
         answer("no desktop is waiting"); /* `zygone show` */
       }
@@ -1347,6 +1557,20 @@ int session_show(void) {
   return ask(pid, SHOWN, 5);
 }
 
+int session_screenshot(void) {
+  const pid_t pid = running_pid();
+  if (pid <= 0) {
+    fprintf(stderr, "zygone is not running\n");
+    return 1;
+  }
+  static const char line[] = "screenshot\n";
+  if (!write_file(REQUEST, line, sizeof(line) - 1, 0600)) {
+    perror("ask the daemon");
+    return 1;
+  }
+  return ask(pid, "saved", 30);
+}
+
 int session_mouse(int percent) {
   const pid_t pid = keep(MOUSE, percent);
   if (pid >= 0)
@@ -1372,6 +1596,14 @@ int session_touchpad(bool on) {
   const pid_t pid = keep(TOUCHPAD, on);
   if (pid >= 0)
     printf("touchpad: %s%s\n", on ? "on" : "off",
+           pid ? "" : ", from the next start on");
+  return pid < 0;
+}
+
+int session_clipboard(bool on) {
+  const pid_t pid = keep(CLIPBOARD, on);
+  if (pid >= 0)
+    printf("clipboard: %s%s\n", on ? "on" : "off",
            pid ? "" : ", from the next start on");
   return pid < 0;
 }

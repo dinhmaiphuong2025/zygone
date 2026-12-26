@@ -81,7 +81,7 @@ GENERATED := $(addprefix $(GEN)/,config.h wayland-version.h wayland-protocol.c w
 	pointer-constraints-unstable-v1-server-protocol.h pointer-gestures-unstable-v1-protocol.c \
 	pointer-gestures-unstable-v1-client-protocol.h pointer-gestures-unstable-v1-server-protocol.h)
 
-SERVER_SRCS := $(addprefix src/server/,server.c surface.c shell.c seat.c pointer.c touchpad.c keyboard.c output.c dmabuf.c kgsl.c direct.c presentation.c viewporter.c fractional.c single_pixel.c constraints.c gestures.c data.c settings.c draw.c menu.c osk.c render.c ring.c) src/clawd/splash.c
+SERVER_SRCS := $(addprefix src/server/,server.c surface.c shell.c seat.c pointer.c touchpad.c keyboard.c output.c dmabuf.c kgsl.c direct.c presentation.c viewporter.c fractional.c single_pixel.c constraints.c gestures.c data.c settings.c draw.c menu.c osk.c render.c ring.c shot.c) src/clawd/splash.c
 SERVER_LIB := $(addprefix $(WAYLAND)/src/,wayland-server.c event-loop.c connection.c \
 	wayland-os.c wayland-util.c) $(GEN)/wayland-shm.c $(GEN)/wayland-protocol.c $(GEN)/xdg-shell-protocol.c $(GEN)/linux-dmabuf-protocol.c $(GEN)/presentation-time-protocol.c \
 	$(GEN)/viewporter-protocol.c $(GEN)/fractional-scale-v1-protocol.c $(GEN)/single-pixel-buffer-v1-protocol.c $(GEN)/pointer-constraints-unstable-v1-protocol.c \
@@ -219,7 +219,7 @@ $(OUT)/zygone.jar: $(wildcard java/zygone/*.java)
 
 define android_lib
 $(OUT)/$(1)/libzygone.so: $(call our,$(1),$(SERVER_SRCS) src/server/android.c src/server/layer.c src/server/speaker.c) $(call ext,$(1),$(SERVER_LIB))
-	$(CC_$(1)) $(CFLAGS) -shared $$^ $(OUT)/$(1)/libffi.a -landroid -lnativewindow -lEGL -lGLESv2 -laaudio -llog -lm -Wl,--no-undefined -o $$@
+	$(CC_$(1)) $(CFLAGS) -shared $$^ $(OUT)/$(1)/libffi.a -landroid -lnativewindow -lEGL -lGLESv2 -laaudio -llog -lm -lz -Wl,--no-undefined -o $$@
 	$(NDK_BIN)/llvm-strip $$@
 endef
 $(foreach p,android64 android32,$(eval $(call android_lib,$(p))))
@@ -374,7 +374,7 @@ app: $(KEYSTORE)
 # Tests, on this machine
 
 $(OUT)/host/fake-panel: $(call our,host,$(SERVER_SRCS) tests/fake_panel.c) $(call ext,host,$(SERVER_LIB))
-	$(CC_host) $(CFLAGS) $^ $(OUT)/host/libffi.a -pthread -lm -o $@
+	$(CC_host) $(CFLAGS) $^ $(OUT)/host/libffi.a -pthread -lm -lz -o $@
 $(OUT)/host/clawd: $(call our,host,src/clawd/clawd.c src/clawd/show.c src/clawd/splash.c tests/clawd_main.c) $(call ext,host,$(CLIENT_LIB))
 	$(CC_host) $(CFLAGS) $^ $(OUT)/host/libffi.a -pthread -lm -o $@
 
@@ -390,8 +390,11 @@ $(OUT)/host/ahead: $(call our,host,tests/ahead.c) $(call ext,host,$(CLIENT_LIB))
 $(OUT)/host/clipboard: $(call our,host,tests/clipboard.c) $(call ext,host,$(CLIENT_LIB))
 	$(CC_host) $(CFLAGS) $^ $(OUT)/host/libffi.a -pthread -lm -o $@
 
-$(OUT)/host/render: $(call our,host,$(SERVER_SRCS) tests/render.c) $(call ext,host,$(SERVER_LIB))
+$(OUT)/host/clipboard_sync: $(call our,host,tests/clipboard_sync.c) $(call ext,host,$(CLIENT_LIB))
 	$(CC_host) $(CFLAGS) $^ $(OUT)/host/libffi.a -pthread -lm -o $@
+
+$(OUT)/host/render: $(call our,host,$(SERVER_SRCS) tests/render.c) $(call ext,host,$(SERVER_LIB))
+	$(CC_host) $(CFLAGS) $^ $(OUT)/host/libffi.a -pthread -lm -lz -o $@
 
 $(OUT)/host/floor: $(call our,host,src/android/floor.c tests/floor.c)
 	$(CC_host) $(CFLAGS) $^ -o $@
@@ -415,7 +418,7 @@ $(OUT)/host/keys: $(call our,host,src/input/input.c tests/keys.c)
 	$(CC_host) $(CFLAGS) $^ -o $@
 
 .PHONY: host
-host: $(addprefix $(OUT)/host/,fake-panel clawd hostile scaled ahead clipboard render floor glyphs kept show owner daemon keys virgl-server)
+host: $(addprefix $(OUT)/host/,fake-panel clawd hostile scaled ahead clipboard clipboard_sync render floor glyphs kept show owner daemon keys virgl-server)
 
 # For a phone, never released: a client whose picture is in a dma-heap's memory
 $(OUT)/phone/heap-client: $(call our,static64,tests/heap_client.c) $(call ext,static64,$(CLIENT_LIB))
@@ -458,7 +461,7 @@ $(FUZZ)/test/daemon.o: FUZZ_CFLAGS += $(FUZZ_FLAGS)
 
 FUZZ_WORLD := $(addprefix $(FUZZ)/test/,shim.o world.o) $(patsubst %.c,$(FUZZ)/our/%.o,$(SERVER_SRCS)) $(patsubst %.c,$(FUZZ)/ext/%.o,$(SERVER_LIB))
 $(FUZZERS): $(FUZZ)/%: $(FUZZ)/test/%.o $(FUZZ_WORLD)
-	$(FUZZ_CC) -g $(FUZZ_FLAGS) $(FUZZ_LINK) $^ $(OUT)/host/libffi.a -lm -o $@
+	$(FUZZ_CC) -g $(FUZZ_FLAGS) $(FUZZ_LINK) $^ $(OUT)/host/libffi.a -lm -lz -o $@
 
 .PHONY: fuzz
 fuzz: $(FUZZERS)

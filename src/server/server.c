@@ -5,6 +5,7 @@
 
 #include <errno.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -265,6 +266,8 @@ void server_hide(struct server *server) {
 struct watch {
   void (*readable)(int fd, void *data);
   void *data;
+  struct wl_event_source *source;
+  struct wl_list link;
 };
 
 static int watch_ready(int fd, uint32_t mask, void *data) {
@@ -276,11 +279,19 @@ static int watch_ready(int fd, uint32_t mask, void *data) {
 
 void server_watch(struct server *server, int fd,
                   void (*readable)(int fd, void *data), void *data) {
-  static struct watch watch; /* one is all anyone needs */
-  watch = (struct watch){readable, data};
-  server->watched = wl_event_loop_add_fd(server->loop, fd,
-                                         WL_EVENT_READABLE | WL_EVENT_HANGUP,
-                                         watch_ready, &watch);
+  struct watch *watch = calloc(1, sizeof(*watch));
+  if (!watch)
+    return;
+  watch->readable = readable;
+  watch->data = data;
+  watch->source = wl_event_loop_add_fd(server->loop, fd,
+                                       WL_EVENT_READABLE | WL_EVENT_HANGUP,
+                                       watch_ready, watch);
+  if (!watch->source) {
+    free(watch);
+    return;
+  }
+  wl_list_insert(&server->watches, &watch->link);
 }
 
 struct server *server_create(int listen_fd, struct panel *panel,
@@ -290,6 +301,8 @@ struct server *server_create(int listen_fd, struct panel *panel,
     return NULL;
   server->panel = panel;
   server->events = *events;
+  /* A guest may close its end of a selection pipe while we write to it. */
+  signal(SIGPIPE, SIG_IGN);
   server->menu.tab = MENU_ZOOM; /* the one used most, the first time */
   wl_list_init(&server->toplevels);
   wl_list_init(&server->popups);
@@ -298,6 +311,7 @@ struct server *server_create(int listen_fd, struct panel *panel,
   wl_list_init(&server->seats);
   wl_list_init(&server->devices);
   wl_list_init(&server->gpu_users);
+  wl_list_init(&server->watches);
   server->display = wl_display_create();
   if (!server->display) {
     free(server);
@@ -362,13 +376,18 @@ void server_destroy(struct server *server) {
   wl_display_destroy_clients(server->display);
   seat_finish(server);
   direct_finish(server);
+  data_finish(server);
   dmabuf_finish(server);
   wl_event_source_remove(server->vsync_source);
   wl_event_source_remove(server->late_timer);
   wl_event_source_remove(server->empty_timer);
   wl_event_source_remove(server->undrawn_timer);
-  if (server->watched)
-    wl_event_source_remove(server->watched);
+  struct watch *watch, *next_watch;
+  wl_list_for_each_safe(watch, next_watch, &server->watches, link) {
+    wl_event_source_remove(watch->source);
+    wl_list_remove(&watch->link);
+    free(watch);
+  }
   if (server->settings)
     wl_event_source_remove(server->settings);
   if (server->settings_timer)

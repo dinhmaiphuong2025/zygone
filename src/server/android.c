@@ -17,6 +17,7 @@
 #include <pthread.h>
 #include <semaphore.h>
 #include <stdarg.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
@@ -41,8 +42,15 @@ struct screen {
   JNIEnv *env;
   jclass java;
   jmethodID show, hide, power, pin, touched, brightness;
+  jmethodID clipboard_enabled, clipboard_set;
+  int clip_pipe[2];
+  pthread_mutex_t clip_lock;
+  uint8_t *clip_pending;
+  size_t clip_pending_size;
+  bool clipboard_on;
   long long active_at, touched_at; /* ms */
 };
+static struct screen *clip_screen;
 
 static uint32_t *lock(struct panel *panel, struct rect *damage, int *stride) {
   struct screen *screen = (struct screen *)panel;
@@ -152,6 +160,75 @@ static void active(void *data, bool touch) {
   }
 }
 
+/* The guest copied text: hand it to Java, which sets Android's clipboard. */
+static void clipboard_to_host(void *data, const uint8_t *bytes, size_t size) {
+  struct screen *screen = data;
+  JNIEnv *env = screen->env;
+  if (!bytes || !size || size > INT32_MAX || !screen->clipboard_set)
+    return;
+  jbyteArray array = (*env)->NewByteArray(env, (jsize)size);
+  if (!array) {
+    if ((*env)->ExceptionCheck(env))
+      (*env)->ExceptionClear(env);
+    return;
+  }
+  (*env)->SetByteArrayRegion(env, array, 0, (jsize)size, (const jbyte *)bytes);
+  (*env)->CallStaticVoidMethod(env, screen->java, screen->clipboard_set, array);
+  (*env)->DeleteLocalRef(env, array);
+  if ((*env)->ExceptionCheck(env)) {
+    (*env)->ExceptionDescribe(env);
+    (*env)->ExceptionClear(env);
+  }
+}
+
+/* Android copied text, from Java's worker thread: keep the newest bytes and
+ * wake the Wayland loop; the callback itself must not touch the server. */
+JNIEXPORT void JNICALL Java_zygone_Clipboard_fromAndroid(JNIEnv *env,
+                                                         jclass cls,
+                                                         jbyteArray data) {
+  (void)cls;
+  if (!data)
+    return;
+  const jsize size = (*env)->GetArrayLength(env, data);
+  if (size <= 0 || (size_t)size > ZG_CLIP_MAX)
+    return;
+  struct screen *screen = clip_screen;
+  if (!screen)
+    return;
+  uint8_t *bytes = malloc((size_t)size);
+  if (!bytes)
+    return;
+  (*env)->GetByteArrayRegion(env, data, 0, size, (jbyte *)bytes);
+  pthread_mutex_lock(&screen->clip_lock);
+  free(screen->clip_pending);
+  screen->clip_pending = bytes;
+  screen->clip_pending_size = (size_t)size;
+  const int write_fd = screen->clip_pipe[1];
+  pthread_mutex_unlock(&screen->clip_lock);
+  if (write_fd >= 0) {
+    const char one = 1;
+    const ssize_t n = write(write_fd, &one, 1);
+    (void)n;
+  }
+}
+
+static void clipboard_ready(int fd, void *data) {
+  struct screen *screen = data;
+  char drain[64];
+  while (read(fd, drain, sizeof(drain)) > 0) {
+  }
+  pthread_mutex_lock(&screen->clip_lock);
+  uint8_t *bytes = screen->clip_pending;
+  const size_t size = screen->clip_pending_size;
+  screen->clip_pending = NULL;
+  screen->clip_pending_size = 0;
+  pthread_mutex_unlock(&screen->clip_lock);
+  if (bytes) {
+    server_clipboard_from_host(screen->server, bytes, size);
+    free(bytes);
+  }
+}
+
 /* Calls one of Screen's static methods. Without it nobody could see the panel,
  * so a failure ends the visit. */
 static void call(struct screen *screen, jmethodID method, jint value) {
@@ -254,6 +331,29 @@ static bool obey(int control_fd, struct screen *screen) {
     else
       server_log("a client came without its connection");
     break;
+  case CONTROL_SCREENSHOT: {
+    const bool ok = fd >= 0 && server_screenshot(screen->server, fd);
+    tell(screen, (struct screen_message){.type = SCREEN_SCREENSHOT,
+                                         .pid = message.pid,
+                                         .value = ok});
+    break;
+  }
+  case CONTROL_CLIPBOARD:
+    if ((message.clipboard != 0) != screen->clipboard_on) {
+      screen->clipboard_on = message.clipboard != 0;
+      server_clipboard(screen->server, screen->clipboard_on);
+      const bool read_now =
+          screen->clipboard_on && !server_clipboard_guest_text(screen->server);
+      (*screen->env)
+          ->CallStaticVoidMethod(
+              screen->env, screen->java, screen->clipboard_enabled,
+              (jboolean)screen->clipboard_on, (jboolean)read_now);
+      if ((*screen->env)->ExceptionCheck(screen->env)) {
+        (*screen->env)->ExceptionDescribe(screen->env);
+        (*screen->env)->ExceptionClear(screen->env);
+      }
+    }
+    break;
   case CONTROL_EMPTY:
     server_empty_ms(screen->server, message.empty_ms);
     break;
@@ -349,12 +449,20 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
       .pin = (*env)->GetStaticMethodID(env, java, "pin", "(I)V"),
       .touched = (*env)->GetStaticMethodID(env, java, "touched", "()V"),
       .brightness = (*env)->GetStaticMethodID(env, java, "brightness", "(I)I"),
+      .clipboard_enabled =
+          (*env)->GetStaticMethodID(env, java, "clipboardEnabled", "(ZZ)V"),
+      .clipboard_set =
+          (*env)->GetStaticMethodID(env, java, "setClipboard", "([B)V"),
+      .clip_pipe = {-1, -1},
   };
   panel_camera(&screen.panel, cutout != 0 || top <= 0);
   if (!screen.window || !screen.show || !screen.hide || !screen.power ||
       !screen.pin || !screen.touched || !screen.brightness ||
+      !screen.clipboard_enabled || !screen.clipboard_set ||
       ANativeWindow_setBuffersGeometry(screen.window, width, height,
                                        WINDOW_FORMAT_RGBA_8888) != 0)
+    return JNI_FALSE;
+  if (pthread_mutex_init(&screen.clip_lock, NULL) != 0)
     return JNI_FALSE;
   if (!vsync_init(&screen.panel)) {
     LOGE("Android does not say when the panel refreshes");
@@ -363,23 +471,43 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
   panel_view(&screen.panel, turn == 90 || turn == 180 || turn == 270 ? turn : 0,
              zoom >= ZOOM_LEAST && zoom <= ZOOM_MOST ? zoom : 100);
   layer_init(&screen.panel, screen.window);
-  screen.server = server_create(listen_fd, &screen.panel,
-                                &(struct server_events){.picture = picture,
-                                                        .gpu_user = gpu_user,
-                                                        .active = active,
-                                                        .setting = setting,
-                                                        .leave = leave,
-                                                        .data = &screen,
-                                                        .empty_ms = empty_ms});
+  screen.server =
+      server_create(listen_fd, &screen.panel,
+                    &(struct server_events){.picture = picture,
+                                            .gpu_user = gpu_user,
+                                            .active = active,
+                                            .setting = setting,
+                                            .leave = leave,
+                                            .clipboard = clipboard_to_host,
+                                            .data = &screen,
+                                            .empty_ms = empty_ms});
   if (!screen.server)
     return JNI_FALSE;
+  if (pipe2(screen.clip_pipe, O_CLOEXEC | O_NONBLOCK) == 0) {
+    clip_screen = &screen;
+    server_watch(screen.server, screen.clip_pipe[0], clipboard_ready, &screen);
+  }
   server_watch(screen.server, control_fd, control, &screen);
   server_settings(screen.server, settings_fd);
   if (!speaker_start(speaker_fd))
     LOGE("no sound: no thread for it");
   server_run(screen.server);
+  if (clip_screen == &screen)
+    clip_screen = NULL;
+  (*env)->CallStaticVoidMethod(env, java, screen.clipboard_enabled, JNI_FALSE,
+                               JNI_FALSE);
+  if ((*env)->ExceptionCheck(env)) {
+    (*env)->ExceptionDescribe(env);
+    (*env)->ExceptionClear(env);
+  }
   call(&screen, screen.pin, 0); /* Android's media volume as it was */
   server_destroy(screen.server);
+  if (screen.clip_pipe[0] >= 0)
+    close(screen.clip_pipe[0]);
+  if (screen.clip_pipe[1] >= 0)
+    close(screen.clip_pipe[1]);
+  free(screen.clip_pending);
+  pthread_mutex_destroy(&screen.clip_lock);
   ANativeWindow_release(screen.window);
   return JNI_TRUE;
 }

@@ -21,6 +21,7 @@ Commands:
   show                      Show the desktop again after Back to Android
   stop                      End the daemon, and a takeover with it
   status                    Say whether the daemon runs, and where its log is
+  screenshot                Save a PNG of the desktop to Pictures/Zygone in Android's storage
   help                      Show this help
 
 Settings:
@@ -31,6 +32,7 @@ Settings:
                             of that shape
   scale PERCENT             Show the picture larger, 50 to 300, 100 at first. Below
                             100, smaller and sharper
+  clipboard on|off          Sync the guest's text clipboard with Android's, off first
 
 Options:
   -n, --name=NAME           takeover: the Droidspaces container to start
@@ -65,6 +67,11 @@ Settings are kept, and a running zygone changes at once.
   shown a short press of a volume key is the desktop's volume: see [Sound](SOUND.md#how-loud).
 - **After a takeover of a desktop that was already shown ends on Volume Down,** nobody can connect for 5
   seconds, so a desktop that restarts itself does not take the screen right back.
+- **Screenshots** are composed by Zygone, not SurfaceFlinger, and written under
+  `/data/media/0/Pictures/Zygone`, visible as `/sdcard/Pictures/Zygone`. Zygone's menu, keyboard and button
+  are not part of the PNG.
+- **Clipboard sync** is off until `clipboard on`. Only text is synced, both ways. It needs Android's clipboard
+  service, so it is inactive during a takeover.
 
 ## check
 
@@ -119,6 +126,33 @@ in the container's settings), stopping it first if it runs. The rest is on [Take
 `/data/local/zygone/bin/zygone clawd 60` shows him for 60 seconds, 30 without a number. Clawd is an ordinary
 Wayland program that tests the whole path without a desktop. He connects to the daemon's socket, starting the
 daemon first if none runs, and `clawd` ends with him. While a container's desktop is shown he is refused.
+
+## screenshot
+
+```
+/data/local/zygone/bin/zygone screenshot
+```
+
+Saves a PNG of the desktop Zygone is showing. Zygone composes the picture itself from the guest's surfaces
+and the cursor, without asking SurfaceFlinger for a screenshot, so it also works in a takeover. Zygone's own
+menu and on-screen keyboard are not part of the PNG.
+
+The file goes to `/data/media/0/Pictures/Zygone`, which Android shows as
+`/sdcard/Pictures/Zygone/zygone-YYYYMMDD-HHMMSS.png`. It prints `saved PATH` and returns 0, or a `refused:`
+line and returns 1 when no desktop is shown or the file cannot be written. Without a takeover, MediaStore is
+asked to index it at once; in a takeover it is indexed when Android's UI comes back.
+
+## clipboard
+
+`/data/local/zygone/bin/zygone clipboard on|off`: sync text between the guest's Wayland selection and Android's
+clipboard. Off until turned on, and kept as a setting. Only UTF-8 text is synced, at most 256 KiB in either
+direction. The guest's selection is read when it changes, and Android's clipboard is read when sync turns on and
+when Android's clipboard changes; the same text does not bounce back.
+
+The guest is not trusted. While sync is on, any process in the guest can read Android's clipboard and replace it
+with text of its own, so leave it off unless you need it. Android's clipboard service is part of
+`system_server`, so sync does not run during a takeover; the guest's own copy and paste between its clients still
+works.
 
 ## mouse
 
@@ -201,10 +235,11 @@ In `/data/local/zygone`:
 | `log.old` | The same from the daemon before this one, so after a crash that restarted the phone it is still there. |
 | `boot.log`, `boot.err` | What the module's boot script did at the last boot, and what its `daemon` command said to it. |
 | `lock` | Held while the daemon runs. It holds the process id. |
-| `request`, `answer` | What a `takeover` command asked the daemon, and its answer. |
+| `request`, `answer` | What `takeover`, `show` and `screenshot` asked the daemon, and its answer. |
 | `floor` | The GPU's lowest clock from before a desktop held it up, for the next daemon if this one is killed. |
 | `mouse`, `touchpad`, `turn`, `zoom` | What the `mouse`, `touchpad`, `rotate` and `scale` commands kept, or the menu or the guest's `control` pipe. |
 | `cutout`, `button` | "Use the camera area", and where the menu's bar was put. |
+| `clipboard` | 1 while text clipboard sync with Android is on, 0 when off. |
 | `rotation` | Android's own auto-rotate setting, while Zygone holds it. |
 | `zygone.jar`, `libzygone.so`, `virgl-server` | The screen process and the VirGL server, unpacked at each start of the daemon and removed at its end. |
 
@@ -216,6 +251,9 @@ In `/data/local/zygone/guest`, seen in the container as `/run/zygone`, the recom
 | `speaker` | A pipe for sound. See [Sound](SOUND.md). |
 | `virgl` | The socket of the VirGL server. See [GPU](GPU.md). |
 | `control` | A pipe for settings. See [From inside the guest](#from-inside-the-guest). |
+
+PNGs from `zygone screenshot` are in `/data/media/0/Pictures/Zygone`, which Android shows as
+`/sdcard/Pictures/Zygone`.
 
 ## Exit codes
 

@@ -297,6 +297,45 @@ static void leave(void *data) {
   fflush(stdout);
 }
 
+/* CLIP_OUT: what the server says the guest copied. */
+static void clipboard_out(void *data, const uint8_t *bytes, size_t size) {
+  (void)data;
+  const char *path = getenv("CLIP_OUT");
+  if (!path)
+    return;
+  const int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+  if (fd < 0)
+    return;
+  const ssize_t n = write(fd, bytes, size);
+  (void)n;
+  close(fd);
+}
+
+/* CLIP_IN: what Android copied, in a FIFO a test writes into. */
+static void clipboard_in(int fd, void *data) {
+  (void)data;
+  uint8_t bytes[ZG_CLIP_MAX];
+  const ssize_t n = read(fd, bytes, sizeof(bytes));
+  if (n > 0)
+    server_clipboard_from_host(server, bytes, (size_t)n);
+}
+
+/* SHOT: take a PNG once, a second in, after the window has drawn. */
+static void take_shot(int fd, void *data) {
+  (void)data;
+  uint64_t ticks;
+  if (read(fd, &ticks, sizeof(ticks)) != (ssize_t)sizeof(ticks) || !ticks)
+    return;
+  const char *path = getenv("SHOT");
+  if (!path)
+    return;
+  const int out = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+  if (out >= 0)
+    server_screenshot(server, out);
+  puts("shot");
+  fflush(stdout);
+}
+
 /* A cursor's layer over a copied picture, which has the cursor in it, is a
  * second cursor (seen on the S10). */
 static bool cursor_up;
@@ -638,10 +677,25 @@ int main(int argc, char **argv) {
                          &(struct server_events){.picture = picture,
                                                  .setting = setting,
                                                  .leave = leave,
+                                                 .clipboard = clipboard_out,
                                                  .data = &panel,
                                                  .empty_ms = 2000});
   if (!server)
     return 1;
+  if (getenv("CLIP_OUT") || getenv("CLIP_IN")) {
+    server_clipboard(server, true);
+    if (getenv("CLIP_IN")) {
+      const int clip = open(getenv("CLIP_IN"), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+      if (clip >= 0)
+        server_watch(server, clip, clipboard_in, NULL);
+    }
+  }
+  if (getenv("SHOT")) {
+    const int timer = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC);
+    timerfd_settime(timer, 0, &(struct itimerspec){.it_value = {.tv_sec = 1}},
+                    NULL);
+    server_watch(server, timer, take_shot, NULL);
+  }
   if (getenv("MENU"))
     server_brightness(server, 60);
   if (argc >= 7) {
@@ -660,7 +714,7 @@ int main(int argc, char **argv) {
     touch_max_x = glass_w - 1;
     touch_max_y = panel.top + glass_h - 1;
   }
-  if (getenv("BY_FD")) /* server_watch() has room for one */
+  if (getenv("BY_FD"))
     server_watch(server, fd, hand_over, NULL);
   if (getenv("VOLUME")) { /* after the window is there */
     const int timer = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC);
@@ -670,7 +724,7 @@ int main(int argc, char **argv) {
         NULL);
     server_watch(server, timer, volume_taps, NULL);
   }
-  if (getenv("HIDE")) { /* server_watch() has room for one */
+  if (getenv("HIDE")) {
     sigset_t usr2;
     sigemptyset(&usr2);
     sigaddset(&usr2, SIGUSR2);

@@ -173,7 +173,7 @@ struct server {
   bool late; /* the panel's refreshes stopped coming: late() stands in */
   bool slow; /* the last copy took longer than LATE_MS */
   struct wl_event_source *vsync_source, *late_timer, *empty_timer;
-  struct wl_event_source *watched;  /* server_watch()'s */
+  struct wl_list watches;           /* server_watch()'s */
   struct wl_event_source *settings; /* the guest's control pipe */
   char setting[16];                 /* its line so far, "touchpad off" fits */
   size_t setting_used;
@@ -226,7 +226,12 @@ struct server {
   struct osk osk;
   struct wl_list data_devices;   /* wl_data_device resources */
   struct data_source *selection; /* what a paste gets, or NULL */
-  struct wl_list touches;        /* wl_touch resources */
+  struct wl_list clip_sends;     /* server-owned offers being written */
+  bool clipboard_on;             /* sync with Android's clipboard */
+  uint64_t clip_hash;            /* the last text either side gave */
+  bool clip_have;
+  uint64_t clip_gen;      /* bumps when the host's side wins */
+  struct wl_list touches; /* wl_touch resources */
   struct touch_device *touch_device;
   int64_t pen_ms; /* when a pen in range last said something, else 0 */
 
@@ -493,8 +498,13 @@ void gestures_end(const struct pad *pad, bool cancelled);
 
 /* data.c */
 void data_init(struct server *server);
+void data_finish(struct server *server);
 /* To the client with the keyboard. */
 void data_send_selection(struct server *server);
+void server_clipboard(struct server *server, bool on);
+bool server_clipboard_guest_text(const struct server *server);
+void server_clipboard_from_host(struct server *server, const void *bytes,
+                                size_t size);
 
 /* render.c */
 void render(struct server *server, uint32_t *pixels, int stride,
@@ -503,6 +513,8 @@ void render(struct server *server, uint32_t *pixels, int stride,
  * panel. density as panel->density. */
 void render_alone(const struct placed *placed, int count, uint32_t *pixels,
                   int width, int height, int x, int y, int density);
+/* shot.c */
+bool server_screenshot(struct server *server, int fd);
 
 /* pointer.c */
 void pointer_init(struct server *server);
