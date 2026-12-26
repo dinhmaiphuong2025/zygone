@@ -6,7 +6,6 @@ import android.content.ClipData;
 import android.os.Binder;
 import android.os.IBinder;
 import android.os.Parcel;
-import android.os.Process;
 import android.os.RemoteException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -192,7 +191,7 @@ final class Clipboard {
             if (type == String.class) {
                 args[i] = strings++ == 0 ? PACKAGE : null;
             } else if (type == int.class) {
-                args[i] = ints++ == 0 ? Process.myUserId() : 0;
+                args[i] = ints++ == 0 ? userId() : 0;
             } else if (special != null && !used && type.isInstance(special)) {
                 args[i] = special;
                 used = true;
@@ -203,6 +202,18 @@ final class Clipboard {
             }
         }
         return args;
+    }
+
+    // The screen process serves the device's owner. myUserId() is hidden from
+    // the public SDK, so try it by name and fall back to user 0.
+    private static int userId() {
+        for (String name : new String[] {"android.os.Process", "android.os.UserHandle"}) {
+            try {
+                return (Integer) Class.forName(name).getMethod("myUserId").invoke(null);
+            } catch (Throwable ignored) {
+            }
+        }
+        return 0;
     }
 
     private static void say(Throwable e) {
