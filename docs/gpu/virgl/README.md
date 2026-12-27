@@ -5,7 +5,7 @@ it with the phone's own driver, so it needs nothing special of the kernel. Seen 
 Adreno 505 and an Adreno 610.
 
 Nothing to install or switch on: the server is part of Zygone, and starts with it. The container needs no GPU device,
-so Droidspaces' [GPU Access](https://github.com/ravindu644/Droidspaces-OSS/blob/main/Documentation/Features.md#gpu-access)
+so Droidspaces' [GPU access](https://github.com/ravindu644/Droidspaces-OSS/blob/main/Documentation/Features.md#gpu-access)
 can stay off.
 
 `/data/local/zygone/bin/zygone check`, on the phone, names the GPU it draws with.

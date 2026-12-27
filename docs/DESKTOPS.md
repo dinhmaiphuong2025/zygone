@@ -28,14 +28,15 @@ Any [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) container that 
 
 Once, in the Droidspaces app:
 
-1. **Open the container's menu:** tap its card while it is stopped, or press and hold it.
-2. **Edit Container Configuration,** then turn on **Zygone Display**. When it cannot be turned on, the line under
-   it says why: Zygone's daemon has to run. Several containers can have it on.
-3. **Save Changes.** The container has the screen from its next start.
+1. **Open the container's menu:** tap the three dots on its card.
+2. **Edit configuration,** then turn on **Zygone display**, under Integration & hardware. When it cannot be turned
+   on, the line under it says why: Zygone's daemon has to run. Several containers can have it on.
+3. **Save changes.** The container has the screen from its next start.
 
 ### The bind mount by hand
 
-For a Droidspaces without the switch. In **Edit Container Configuration**:
+For Droidspaces 7.6.0 and older, which have no switch. Tap the container's card while it is stopped, or press and
+hold it, then **Edit Container Configuration**:
 
 1. **Bind Mounts**, under Advanced Options.
 2. **Add Bind Mount.** **Folder on the phone:** `/data/local/zygone/guest`. **Path in the container:**
@@ -90,8 +91,8 @@ The desktops run as root. For another user:
 
    Many kernels up to 4.14 give a user no network without the two `aid_` groups. Every container installed by the
    Droidspaces app has them.
-2. **Name the user.** In the Droidspaces app, **Edit Container Configuration**, then **Environment Variables**,
-   under Advanced Options. Add the line `DESKTOP_USER=NAME`, and **Save Changes**.
+2. **Name the user.** In the Droidspaces app, **Edit configuration** in the container's menu, then **Environment
+   variables**, under Advanced options. Add the line `DESKTOP_USER=NAME`, and **Save changes**.
 3. **Restart the container.**
 
 The desktop, its sound server and Xwayland then run as that user. On XFCE, root's X11 programs are refused from then

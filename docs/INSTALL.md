@@ -108,7 +108,7 @@ rm -r /data/local/zygone      # the program, its log, and the settings it kept
 
 Zygone puts nothing into a container. What you added yourself:
 
-- **In Droidspaces:** turn **Zygone Display** off, or delete the
+- **In Droidspaces:** turn **Zygone display** off, or delete the
   [bind mount](DESKTOPS.md#the-bind-mount-by-hand).
 - **In the container:** delete the desktop's units and drop-ins, `/usr/local/bin/zygone-user`, and the
   [sound](SOUND.md) file.

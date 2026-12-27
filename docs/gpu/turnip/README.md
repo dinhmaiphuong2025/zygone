@@ -6,7 +6,7 @@ Adreno 610.
 ## Install the Mesa
 
 1. **Give the container the GPU.** In its configuration in the Droidspaces app, turn on
-   [GPU Access](https://github.com/ravindu644/Droidspaces-OSS/blob/main/Documentation/Features.md#gpu-access)
+   [GPU access](https://github.com/ravindu644/Droidspaces-OSS/blob/main/Documentation/Features.md#gpu-access)
    and restart it. `ls /dev/kgsl-3d0` in the container then finds the GPU.
 2. **Install the Mesa.** In the container, as root, follow
    [mesa-for-android-container](https://github.com/lfdevs/mesa-for-android-container#installation) with its latest
