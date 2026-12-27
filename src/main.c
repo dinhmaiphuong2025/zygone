@@ -43,6 +43,8 @@ static void usage(FILE *to) {
       "  stop                      End the daemon, and a takeover with it\n"
       "  status                    Say whether the daemon runs, and where its "
       "log is\n"
+      "  screenshot                Save a PNG of the desktop to "
+      "DCIM/Screenshots in Android's storage\n"
       "  help                      Show this help\n\n" C_BOLD
       "Settings:" C_RESET "\n"
       "  mouse PERCENT             The mouse's speed, 10 to 1000, 150 at "
@@ -92,8 +94,8 @@ int main(int argc, char **argv) {
   unsetenv("LD_LIBRARY_PATH");
   static const char optstring[] = "n:fh";
   static const char *const commands[] = {
-      "check", "daemon", "takeover", "clawd",  "show",  "stop", "status",
-      "help",  "mouse",  "touchpad", "rotate", "scale", NULL};
+      "check", "daemon", "takeover", "clawd",  "show",  "stop",       "status",
+      "help",  "mouse",  "touchpad", "rotate", "scale", "screenshot", NULL};
   int option;
   opterr = 0; /* the mistakes are told below, as Droidspaces tells them */
   while ((option = getopt_long(argc, argv, optstring, options, NULL)) != -1) {
@@ -120,7 +122,8 @@ int main(int argc, char **argv) {
              mouse = !strcmp(command, "mouse"),
              touchpad = !strcmp(command, "touchpad"),
              rotate = !strcmp(command, "rotate"),
-             scale = !strcmp(command, "scale");
+             scale = !strcmp(command, "scale"),
+             screenshot = !strcmp(command, "screenshot");
   if (optind < argc ||
       (extra && !clawd && !mouse && !touchpad && !rotate && !scale)) {
     cli_error("Too many arguments for '%s'. Run 'zygone help' for usage.",
@@ -194,6 +197,8 @@ int main(int argc, char **argv) {
     return session_rotate(atoi(extra));
   if (scale)
     return session_scale(atoi(extra));
+  if (screenshot)
+    return session_screenshot();
   if (!strcmp(command, "daemon"))
     return session_daemon(foreground);
   /* takeover and clawd draw now: what they cannot do without is tested */

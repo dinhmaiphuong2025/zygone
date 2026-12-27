@@ -100,6 +100,11 @@ server
 check "copy in one client, paste in the other when it has the keyboard" timeout 20 "$BIN/clipboard" "$T/socket"
 check "the server ends after them" ended
 
+SHOT="$T/shot.png" server
+check "Clawd runs for a screenshot" timeout 10 "$BIN/clawd" "$T/socket" 2
+check "the server still writes a PNG screenshot" python3 tests/test_shot.py "$T/shot.png" $W $H
+check "the server ends after the screenshot" ended
+
 server
 check "a scaled window: size, pixels, touch, mouse" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H
 check "the server ends after it" ended
@@ -136,6 +141,14 @@ check "Brightness's plus asked for 70 %, from 60" grep -q "^brightness 70$" "$T/
 MENU=1 server
 check "Zygone's keyboard: from More, the window above it, Shift, Ctrl, a held layer, Caps, Hide" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H keyboard
 check "the server ends after it" ended
+MENU=1 server
+check "More's Screenshot row" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H extras
+check "the server ends after it" ended
+check "Screenshot asked the server" grep -q "^screenshot$" "$T/log"
+MENU=1 SHOT="$T/kbshot.png" SHOT_MS=3000 server
+check "Zygone's keyboard is shown for its screenshot" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H keyboard
+check "the server ends after it" ended
+check "the screenshot includes Zygone's keyboard" python3 tests/test_shot_keyboard.py "$T/kbshot.png" $W $H
 MENU=1 TURN=90 server
 check "Zygone's keyboard on a panel turned 90" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H keyboard 90
 check "the server ends after it" ended

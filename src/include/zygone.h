@@ -10,6 +10,8 @@
 
 #define ZG_VERSION "1.6.0"
 #define ZG_DIR "/data/local/zygone"
+/* Android's internal storage, as the root daemon sees it. */
+#define ZG_PICTURES "/data/media/0/DCIM/Screenshots"
 
 /* The terminal's colours, as Droidspaces has them */
 #define C_RESET "\033[0m"
@@ -185,6 +187,7 @@ int session_mouse(int percent);  /* keeps it, and tells the running one */
 int session_touchpad(bool on);   /* the same */
 int session_rotate(int degrees); /* the same: 0, 90, 180 or 270 */
 int session_scale(int percent);  /* the same */
+int session_screenshot(void); /* save a PNG of the guest to Android storage */
 
 /* cli/check.c */
 int check(void);

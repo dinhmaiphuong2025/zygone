@@ -126,6 +126,10 @@ static void leave(void *data) {
   tell(data, (struct screen_message){.type = SCREEN_LEAVE});
 }
 
+static void menu_screenshot(void *data) {
+  tell(data, (struct screen_message){.type = SCREEN_TAKE_SHOT});
+}
+
 static long long now_ms(void) {
   struct timespec now;
   clock_gettime(CLOCK_MONOTONIC, &now);
@@ -254,6 +258,13 @@ static bool obey(int control_fd, struct screen *screen) {
     else
       server_log("a client came without its connection");
     break;
+  case CONTROL_SCREENSHOT: {
+    const bool ok = fd >= 0 && server_screenshot(screen->server, fd);
+    tell(screen, (struct screen_message){.type = SCREEN_SCREENSHOT,
+                                         .pid = message.pid,
+                                         .value = ok});
+    break;
+  }
   case CONTROL_EMPTY:
     server_empty_ms(screen->server, message.empty_ms);
     break;
@@ -363,14 +374,16 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
   panel_view(&screen.panel, turn == 90 || turn == 180 || turn == 270 ? turn : 0,
              zoom >= ZOOM_LEAST && zoom <= ZOOM_MOST ? zoom : 100);
   layer_init(&screen.panel, screen.window);
-  screen.server = server_create(listen_fd, &screen.panel,
-                                &(struct server_events){.picture = picture,
-                                                        .gpu_user = gpu_user,
-                                                        .active = active,
-                                                        .setting = setting,
-                                                        .leave = leave,
-                                                        .data = &screen,
-                                                        .empty_ms = empty_ms});
+  screen.server =
+      server_create(listen_fd, &screen.panel,
+                    &(struct server_events){.picture = picture,
+                                            .gpu_user = gpu_user,
+                                            .active = active,
+                                            .setting = setting,
+                                            .leave = leave,
+                                            .screenshot = menu_screenshot,
+                                            .data = &screen,
+                                            .empty_ms = empty_ms});
   if (!screen.server)
     return JNI_FALSE;
   server_watch(screen.server, control_fd, control, &screen);

@@ -356,6 +356,60 @@ static const uint32_t *base_of(struct server *server, int width, int height,
   return c->pixels;
 }
 
+/* The keyboard as it is on the panel now, drawn at a screenshot's pixels so
+ * the picture can include it without asking SurfaceFlinger. */
+void osk_capture(struct server *server, uint32_t *pixels, int width,
+                 int height) {
+  const struct panel *panel = server->panel;
+  if (!panel || !panel->keyboard || !server->shown || !server->osk.shown)
+    return;
+  const struct osk_grid g = grid_of(panel);
+  const double density = (panel->density > 0 ? panel->density : 100) / 100.0;
+  const double s = u_of(panel) * density;
+  const int ow = width, oh = (int)ceil(g.height * s);
+  if (ow <= 0 || oh <= 0)
+    return;
+  struct canvas c = {malloc((size_t)ow * (size_t)oh * 4), ow, oh};
+  if (!c.pixels)
+    return;
+  ground(&c, 0, 0, ow, oh);
+  draw_round_rect(&c, 0, 0, ow, s, 0, draw_colour(INK, 0.12));
+  draw_keys(&c, server, &g, s, false);
+  bool held = false;
+  for (int i = 0; i < MAX_FINGERS; i++)
+    held |= server->osk.fingers[i].key != NULL;
+  if (held) {
+    draw_keys(&c, server, &g, s, true);
+    const struct row *rows = layers[server->osk.layer];
+    const bool upright = panel->width <= panel->height;
+    for (int i = 0; upright && i < MAX_FINGERS; i++) {
+      const struct osk_key *key = server->osk.fingers[i].key;
+      const int r = server->osk.fingers[i].row;
+      if (!key || r == 0 || key->does != TYPE || key->glyph ||
+          key->code == KEY_SPACE || strlen(key->label) != 1 ||
+          server->osk.fingers[i].layer != server->osk.layer)
+        continue;
+      double x, w;
+      osk_slot(&g, rows[r].kind, server->osk.fingers[i].col, &x, &w);
+      const double bx = fmin(fmax(x + w / 2 - 22, 4), g.width - 48),
+                   by = g.top[r] - 52;
+      draw_round_rect(&c, bx * s, by * s, 44 * s, 48 * s, 10 * s,
+                      draw_colour(INK, 1));
+      draw_text(&c, (bx + 22) * s, (by + 24) * s, 24 * s, 40 * s,
+                draw_colour(0, 1), label_of(server, key));
+    }
+  }
+  struct canvas dst = {pixels, width, height};
+  int top = height - oh, src_y = 0, rows = oh;
+  if (top < 0) {
+    src_y = -top;
+    rows -= src_y;
+    top = 0;
+  }
+  draw_picture(&dst, &c, 0, top, src_y, rows);
+  free(c.pixels);
+}
+
 void osk_draw(struct server *server) {
   struct panel *panel = server->panel;
   if (!panel->keyboard)

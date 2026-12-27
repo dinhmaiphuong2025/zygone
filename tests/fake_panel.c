@@ -297,6 +297,28 @@ static void leave(void *data) {
   fflush(stdout);
 }
 
+static void menu_screenshot(void *data) {
+  (void)data;
+  puts("screenshot");
+  fflush(stdout);
+}
+
+/* SHOT: take a PNG once, a second in, after the window has drawn. */
+static void take_shot(int fd, void *data) {
+  (void)data;
+  uint64_t ticks;
+  if (read(fd, &ticks, sizeof(ticks)) != (ssize_t)sizeof(ticks) || !ticks)
+    return;
+  const char *path = getenv("SHOT");
+  if (!path)
+    return;
+  const int out = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+  if (out >= 0)
+    server_screenshot(server, out);
+  puts("shot");
+  fflush(stdout);
+}
+
 /* A cursor's layer over a copied picture, which has the cursor in it, is a
  * second cursor (seen on the S10). */
 static bool cursor_up;
@@ -638,12 +660,24 @@ int main(int argc, char **argv) {
                          &(struct server_events){.picture = picture,
                                                  .setting = setting,
                                                  .leave = leave,
+                                                 .screenshot = menu_screenshot,
                                                  .data = &panel,
                                                  .empty_ms = 2000});
   if (!server)
     return 1;
   if (getenv("MENU"))
     server_brightness(server, 60);
+  if (getenv("SHOT")) {
+    const int timer = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC);
+    const char *ms = getenv("SHOT_MS");
+    const long long ns = (ms ? atoll(ms) : 1000LL) * 1000000LL;
+    timerfd_settime(
+        timer, 0,
+        &(struct itimerspec){.it_value = {.tv_sec = ns / 1000000000LL,
+                                          .tv_nsec = ns % 1000000000LL}},
+        NULL);
+    server_watch(server, timer, take_shot, NULL);
+  }
   if (argc >= 7) {
     /* Read and write, so the server never sees the end of the fifo between two
      * writers. */
