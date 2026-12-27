@@ -80,6 +80,12 @@ bool server_clipboard_guest_text(const struct server *server);
  * what this server just handed to Android. */
 void server_clipboard_from_host(struct server *server, const void *bytes,
                                 size_t size);
+/* Text copied inside a desktop whose nested compositor does not bridge the
+ * outer Wayland selection, arriving through its clipboard bridge. */
+void server_clipboard_from_guest(struct server *server, const void *bytes,
+                                 size_t size);
+/* A connected guest clipboard bridge; takes fd. */
+void server_clipboard_peer(struct server *server, int fd);
 bool server_clipboard_use(struct server *server, int index);
 void server_clipboard_forget(struct server *server, int index);
 void server_clipboard_clear(struct server *server);

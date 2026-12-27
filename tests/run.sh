@@ -101,8 +101,8 @@ check "copy in one client, paste in the other when it has the keyboard" timeout 
 check "the server ends after them" ended
 
 mkfifo "$T/hostin"
-CLIP_OUT="$T/hostout" CLIP_IN="$T/hostin" server
-check "clipboard sync: guest to host, host to guest, and no echo" timeout 20 "$BIN/clipboard_sync" "$T/socket" "$T/hostout" "$T/hostin"
+CLIP_OUT="$T/hostout" CLIP_IN="$T/hostin" CLIP_PEER="$T/peer" server
+check "clipboard sync: guest to host, host to guest, bridge, and no echo" timeout 20 "$BIN/clipboard_sync" "$T/socket" "$T/hostout" "$T/hostin" "$T/peer"
 check "the server ends after it" ended
 
 SHOT="$T/shot.png" server

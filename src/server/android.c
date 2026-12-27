@@ -391,6 +391,9 @@ static bool obey(int control_fd, struct screen *screen) {
                                          .value = ok});
     break;
   }
+  case CONTROL_CLIPBOARD_CLIENT:
+    server_clipboard_peer(screen->server, fd);
+    break;
   case CONTROL_CLIPBOARD: {
     const bool on = message.clipboard != 0;
     if (on != screen->clipboard_on) {

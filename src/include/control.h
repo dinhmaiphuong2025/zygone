@@ -73,6 +73,7 @@ enum control_type {
                          the shot's number, which SCREEN_SCREENSHOT returns */
   CONTROL_CLIPBOARD,  /* clipboard sync on or off, and whether to read Android's
                          current clipboard too */
+  CONTROL_CLIPBOARD_CLIENT, /* with a guest clipboard bridge's connection */
 };
 
 /* A real touchpad: where its axes begin and how long they are, in its own

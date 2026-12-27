@@ -495,7 +495,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   MUST(bind(d.guest.listen, (struct sockaddr *)&at, sizeof(at)) == 0 &&
        listen(d.guest.listen, 64) == 0);
   fcntl(d.guest.listen, F_SETFL, O_NONBLOCK);
-  d.guest.virgl = d.guest.speaker = d.guest.control = -1;
+  d.guest.virgl = d.guest.speaker = d.guest.control = d.guest.clipboard = -1;
   MUST(pipe2(ends, O_CLOEXEC) == 0);
   d.signal_fd = ends[0];
   signals = ends[1];

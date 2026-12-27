@@ -97,8 +97,8 @@ connects.
 
 The module runs it at every boot ([Getting started](INSTALL.md#the-daemon-at-boot)). Run it by hand after
 `/data/local/zygone/bin/zygone stop`. It makes `/data/local/zygone/guest` if needed, and in it the pipes
-`speaker` and `control`, the socket `virgl`, and last the socket `wayland-0`, so a desktop that starts the moment
-the socket appears finds everything. Without `-f` it prints `running, pid N, log in /data/local/zygone/log`
+`speaker` and `control`, the sockets `virgl` and `clipboard`, and last the socket `wayland-0`, so a desktop that
+starts the moment the socket appears finds everything. Without `-f` it prints `running, pid N, log in /data/local/zygone/log`
 and returns 0, or why it failed and 1. The log starts empty each time.
 
 ## takeover
@@ -157,6 +157,13 @@ The guest is not trusted. While sync is on, any process in the guest can read An
 with text of its own, so leave it off unless you need it. Android's clipboard service is part of
 `system_server`, so sync does not run during a takeover; the guest's own copy and paste between its clients still
 works.
+
+A nested Wayland desktop (KDE Plasma's KWin under Zygone, for example) does not forward Zygone's outer selection
+to its own applications. Copy `scripts/zygone-clipboard-bridge.py` into the guest as
+`~/.local/bin/zygone-clipboard-bridge`, install `wl-clipboard` and `python3` there, and start it with the
+desktop session. It connects to `/run/zygone/clipboard`, watches the desktop's clipboard with `wl-paste` and sets
+it with `wl-copy`; Zygone sends it Android's text and takes its copies to Android. It needs no root inside the
+guest. Zygone ignores its frames while clipboard sync is off.
 
 ## mouse
 

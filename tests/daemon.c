@@ -295,11 +295,9 @@ static bool folder_in_the_way(void) {
   static const struct {
     const char *path;
     mode_t mode;
-  } files[] = {{HOST_DIR, 0755},
-               {HOST_SOCKET, 0666},
-               {HOST_VIRGL, 0666},
-               {HOST_SPEAKER, 0666},
-               {HOST_CONTROL, 0622}};
+  } files[] = {{HOST_DIR, 0755},     {HOST_SOCKET, 0666},
+               {HOST_VIRGL, 0666},   {HOST_SPEAKER, 0666},
+               {HOST_CONTROL, 0622}, {HOST_CLIPBOARD, 0666}};
   struct guest_fds fds;
   struct stat st;
   remove_files();

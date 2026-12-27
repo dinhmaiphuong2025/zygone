@@ -15,6 +15,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 #define MAX_MIME 256 /* bytes of one mime type, with its end */
@@ -69,6 +70,207 @@ struct clip_sending {
   size_t sent;
 };
 #define MAX_CLIP_SENDS 16
+
+/* A desktop whose compositor is itself a Wayland client (KWin under Zygone)
+ * does not carry the outer selection to its apps. Its clipboard bridge
+ * connects to /run/zygone/clipboard and speaks the same length-prefixed UTF-8
+ * frames as the Android helper, in both directions. */
+struct clip_peer {
+  struct server *server;
+  int fd;
+  struct wl_event_source *watch;
+  uint8_t hdr[4];
+  size_t hdr_used;
+  uint8_t *msg;
+  size_t msg_size, msg_used;
+  uint8_t *out, *next;
+  size_t out_size, out_used, next_size;
+};
+
+static void clip_peer_close(struct server *server) {
+  struct clip_peer *peer = server->clip_peer;
+  if (!peer)
+    return;
+  server->clip_peer = NULL;
+  if (peer->watch)
+    wl_event_source_remove(peer->watch);
+  close(peer->fd);
+  free(peer->msg);
+  free(peer->out);
+  free(peer->next);
+  free(peer);
+}
+
+static void clip_peer_mask(struct clip_peer *peer) {
+  if (!peer->watch)
+    return;
+  wl_event_source_fd_update(
+      peer->watch, WL_EVENT_READABLE | (peer->out ? WL_EVENT_WRITABLE : 0));
+}
+
+static bool clip_peer_flush(struct clip_peer *peer) {
+  for (;;) {
+    while (peer->out && peer->out_used < peer->out_size) {
+      const ssize_t n = send(peer->fd, peer->out + peer->out_used,
+                             peer->out_size - peer->out_used, MSG_NOSIGNAL);
+      if (n > 0) {
+        peer->out_used += (size_t)n;
+        continue;
+      }
+      if (n < 0 && errno == EINTR)
+        continue;
+      if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+        clip_peer_mask(peer);
+        return true;
+      }
+      return false;
+    }
+    if (!peer->out) {
+      clip_peer_mask(peer);
+      return true;
+    }
+    free(peer->out);
+    peer->out = peer->next;
+    peer->out_size = peer->next_size;
+    peer->out_used = 0;
+    peer->next = NULL;
+    peer->next_size = 0;
+  }
+}
+
+static void clip_peer_send(struct server *server, const void *bytes,
+                           size_t size) {
+  struct clip_peer *peer = server->clip_peer;
+  if (!peer || !bytes || !size || size > ZG_CLIP_MAX)
+    return;
+  uint8_t *frame = malloc(size + 4);
+  if (!frame)
+    return;
+  frame[0] = (uint8_t)(size >> 24);
+  frame[1] = (uint8_t)(size >> 16);
+  frame[2] = (uint8_t)(size >> 8);
+  frame[3] = (uint8_t)size;
+  memcpy(frame + 4, bytes, size);
+  if (peer->out) {
+    free(peer->next);
+    peer->next = frame;
+    peer->next_size = size + 4;
+    return;
+  }
+  peer->out = frame;
+  peer->out_size = size + 4;
+  peer->out_used = 0;
+  if (!clip_peer_flush(peer))
+    clip_peer_close(server);
+}
+
+static int clip_peer_ready(int fd, uint32_t mask, void *data) {
+  (void)fd;
+  struct clip_peer *peer = data;
+  if (mask & WL_EVENT_ERROR) {
+    clip_peer_close(peer->server);
+    return 0;
+  }
+  if ((mask & WL_EVENT_WRITABLE) && peer->server->clip_peer == peer &&
+      !clip_peer_flush(peer)) {
+    clip_peer_close(peer->server);
+    return 0;
+  }
+  if (mask & WL_EVENT_READABLE) {
+    for (;;) {
+      if (peer->hdr_used < sizeof(peer->hdr)) {
+        const ssize_t n = read(peer->fd, peer->hdr + peer->hdr_used,
+                               sizeof(peer->hdr) - peer->hdr_used);
+        if (n > 0) {
+          peer->hdr_used += (size_t)n;
+          if (peer->hdr_used < sizeof(peer->hdr))
+            continue;
+          const size_t length = ((size_t)peer->hdr[0] << 24) |
+                                ((size_t)peer->hdr[1] << 16) |
+                                ((size_t)peer->hdr[2] << 8) | peer->hdr[3];
+          if (!length || length > ZG_CLIP_MAX) {
+            clip_peer_close(peer->server);
+            return 0;
+          }
+          peer->msg = malloc(length);
+          if (!peer->msg) {
+            clip_peer_close(peer->server);
+            return 0;
+          }
+          peer->msg_size = length;
+          peer->msg_used = 0;
+        } else if (n == 0) {
+          clip_peer_close(peer->server);
+          return 0;
+        } else if (errno == EINTR) {
+          continue;
+        } else if (errno != EAGAIN && errno != EWOULDBLOCK) {
+          clip_peer_close(peer->server);
+          return 0;
+        } else {
+          break;
+        }
+      }
+      const ssize_t n = read(peer->fd, peer->msg + peer->msg_used,
+                             peer->msg_size - peer->msg_used);
+      if (n > 0) {
+        peer->msg_used += (size_t)n;
+        if (peer->msg_used < peer->msg_size)
+          continue;
+        server_clipboard_from_guest(peer->server, peer->msg, peer->msg_size);
+        free(peer->msg);
+        peer->msg = NULL;
+        peer->msg_size = 0;
+        peer->msg_used = 0;
+        peer->hdr_used = 0;
+        continue;
+      }
+      if (n == 0) {
+        clip_peer_close(peer->server);
+        return 0;
+      }
+      if (errno == EINTR)
+        continue;
+      if (errno != EAGAIN && errno != EWOULDBLOCK) {
+        clip_peer_close(peer->server);
+        return 0;
+      }
+      break;
+    }
+  }
+  if (mask & WL_EVENT_HANGUP)
+    clip_peer_close(peer->server);
+  return 0;
+}
+
+void server_clipboard_peer(struct server *server, int fd) {
+  clip_peer_close(server);
+  if (fd < 0)
+    return;
+  const int flags = fcntl(fd, F_GETFL);
+  if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
+    close(fd);
+    return;
+  }
+  struct clip_peer *peer = calloc(1, sizeof(*peer));
+  if (!peer) {
+    close(fd);
+    return;
+  }
+  peer->server = server;
+  peer->fd = fd;
+  peer->watch = wl_event_loop_add_fd(server->loop, fd, WL_EVENT_READABLE,
+                                     clip_peer_ready, peer);
+  if (!peer->watch) {
+    close(fd);
+    free(peer);
+    return;
+  }
+  server->clip_peer = peer;
+  if (server->clipboard_on && server->clip_hist_count)
+    clip_peer_send(server, server->clip_hist[0].bytes,
+                   server->clip_hist[0].size);
+}
 
 static uint64_t clip_hash(const uint8_t *bytes, size_t size) {
   uint64_t hash = 1469598103934665603ULL;
@@ -673,35 +875,42 @@ static void clip_history_add(struct server *server, const uint8_t *bytes,
 static void clip_give_guest(struct server *server, const uint8_t *bytes,
                             size_t size) {
   const uint64_t hash = clip_hash(bytes, size);
-  if (server->clip_have && server->clip_hash == hash)
-    return;
-  struct clip_data *clip = clip_new(bytes, size);
-  struct data_source *source = clip ? calloc(1, sizeof(*source)) : NULL;
-  if (!source) {
-    clip_unref(clip);
-    return;
-  }
-  static const char *const types[] = {"text/plain;charset=utf-8", "text/plain",
-                                      "UTF8_STRING"};
-  source->server = server;
-  source->clip = clip;
-  wl_array_init(&source->mimes);
-  wl_list_init(&source->offers);
-  for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
-    const size_t length = strlen(types[i]) + 1;
-    char *copy = wl_array_add(&source->mimes, length);
-    if (!copy) {
-      owned_free(source);
-      return;
+  const bool same = server->clip_have && server->clip_hash == hash;
+  if (!same || !server->selection || !server->selection->clip) {
+    struct clip_data *clip = clip_new(bytes, size);
+    struct data_source *source = clip ? calloc(1, sizeof(*source)) : NULL;
+    if (!source) {
+      clip_unref(clip);
+    } else {
+      static const char *const types[] = {"text/plain;charset=utf-8",
+                                          "text/plain", "UTF8_STRING"};
+      bool built = true;
+      source->server = server;
+      source->clip = clip;
+      wl_array_init(&source->mimes);
+      wl_list_init(&source->offers);
+      for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
+        const size_t length = strlen(types[i]) + 1;
+        char *copy = wl_array_add(&source->mimes, length);
+        if (!copy) {
+          owned_free(source);
+          built = false;
+          break;
+        }
+        memcpy(copy, types[i], length);
+        source->count++;
+      }
+      if (built) {
+        server->clip_hash = hash;
+        server->clip_have = true;
+        server->clip_gen++;
+        clip_reader_cancel(server);
+        set_selection_to(server, source);
+      }
     }
-    memcpy(copy, types[i], length);
-    source->count++;
   }
-  server->clip_hash = hash;
-  server->clip_have = true;
-  server->clip_gen++;
-  clip_reader_cancel(server);
-  set_selection_to(server, source);
+  if (server->clipboard_on)
+    clip_peer_send(server, bytes, size);
 }
 
 void server_clipboard_from_host(struct server *server, const void *bytes,
@@ -710,6 +919,22 @@ void server_clipboard_from_host(struct server *server, const void *bytes,
     return;
   clip_history_add(server, bytes, size);
   clip_give_guest(server, bytes, size);
+}
+
+void server_clipboard_from_guest(struct server *server, const void *bytes,
+                                 size_t size) {
+  if (!server->clipboard_on || !bytes || !size || size > ZG_CLIP_MAX)
+    return;
+  const uint64_t hash = clip_hash(bytes, size);
+  if (server->clip_have && server->clip_hash == hash)
+    return;
+  server->clip_hash = hash;
+  server->clip_have = true;
+  server->clip_gen++;
+  clip_reader_cancel(server);
+  clip_history_add(server, bytes, size);
+  if (server->events.clipboard)
+    server->events.clipboard(server->events.data, bytes, size);
 }
 
 bool server_clipboard_use(struct server *server, int index) {
@@ -758,6 +983,7 @@ void server_clipboard_clear(struct server *server) {
 
 void data_finish(struct server *server) {
   clip_reader_cancel(server);
+  clip_peer_close(server);
   for (int i = 0; i < server->clip_hist_count; i++)
     free(server->clip_hist[i].bytes);
   server->clip_hist_count = 0;

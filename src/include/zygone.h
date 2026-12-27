@@ -58,7 +58,7 @@ extern const char *const PAYLOAD_JAR, *const PAYLOAD_LIB, *const PAYLOAD_VIRGL;
 
 /* What a guest finds in Zygone's folder, as the daemon has it open. */
 struct guest_fds {
-  int listen, virgl, speaker, control;
+  int listen, virgl, speaker, control, clipboard;
 };
 
 /* target/container.c: the Droidspaces containers a takeover boots. */

@@ -26,6 +26,7 @@
 
 struct surface;
 struct data_source;
+struct clip_peer;
 struct buffer;
 
 struct clip_entry {
@@ -237,7 +238,8 @@ struct server {
   bool clipboard_on;             /* sync with Android's clipboard */
   uint64_t clip_hash;            /* the last text either side gave */
   bool clip_have;
-  uint64_t clip_gen; /* bumps when the host's side wins */
+  uint64_t clip_gen;           /* bumps when the host's side wins */
+  struct clip_peer *clip_peer; /* guest desktop's clipboard bridge */
   struct clip_entry clip_hist[ZG_CLIP_HISTORY];
   int clip_hist_count;
   struct wl_list touches; /* wl_touch resources */
@@ -514,6 +516,9 @@ void server_clipboard(struct server *server, bool on);
 bool server_clipboard_guest_text(const struct server *server);
 void server_clipboard_from_host(struct server *server, const void *bytes,
                                 size_t size);
+void server_clipboard_from_guest(struct server *server, const void *bytes,
+                                 size_t size);
+void server_clipboard_peer(struct server *server, int fd);
 bool server_clipboard_use(struct server *server, int index);
 void server_clipboard_forget(struct server *server, int index);
 void server_clipboard_clear(struct server *server);

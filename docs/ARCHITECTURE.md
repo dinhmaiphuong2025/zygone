@@ -258,6 +258,12 @@ on a phone with a render node.
   directions, and sync is off by default because the guest is not trusted. `data.c` keeps up to
   `ZG_CLIP_HISTORY` (12) recent texts in memory for the clipboard panel; opening the panel turns sync on, and
   tapping an entry makes it the guest's selection and hands it to Android.
+- A nested compositor such as KWin is one Wayland client of Zygone and does not forward the outer selection to
+  apps inside it. The daemon also creates `/run/zygone/clipboard`, and a desktop bridge
+  (`scripts/zygone-clipboard-bridge.py`) connects there to exchange length-prefixed UTF-8 frames. The daemon
+  passes the accepted connection to the screen process, whose `data.c` keeps at most one peer, sends it text
+  selected on Android or from the clipboard panel, and accepts guest text into history and Android's clipboard,
+  suppressing echoes by hash.
 - `zygone screenshot` or More, Screenshot in the menu asks the daemon, which opens a temporary file under
   `/data/media/0/DCIM/Screenshots` and passes the descriptor in `CONTROL_SCREENSHOT`. The screen process composes
   the guest's scene with `render()`, adds the keyboard when it is shown with `osk_capture()`, encodes a PNG with

@@ -331,6 +331,14 @@ static void clipboard_in(int fd, void *data) {
     server_clipboard_from_host(server, bytes, (size_t)n);
 }
 
+/* CLIP_PEER: a path for the guest desktop's clipboard bridge to connect to. */
+static void peer_ready(int fd, void *data) {
+  (void)data;
+  const int peer = accept4(fd, NULL, NULL, SOCK_CLOEXEC);
+  if (peer >= 0)
+    server_clipboard_peer(server, peer);
+}
+
 /* SHOT: take a PNG once, a second in, after the window has drawn. */
 static void take_shot(int fd, void *data) {
   (void)data;
@@ -706,6 +714,22 @@ int main(int argc, char **argv) {
       if (clip >= 0)
         server_watch(server, clip, clipboard_in, NULL);
     }
+  }
+  if (getenv("CLIP_PEER")) {
+    const char *path = getenv("CLIP_PEER");
+    struct sockaddr_un peer_address = {.sun_family = AF_UNIX};
+    strncpy(peer_address.sun_path, path, sizeof(peer_address.sun_path) - 1);
+    unlink(path);
+    const int peer = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (peer < 0 ||
+        bind(peer, (struct sockaddr *)&peer_address, sizeof(peer_address)) <
+            0 ||
+        listen(peer, 8) < 0) {
+      perror(path);
+      return 1;
+    }
+    server_clipboard(server, true);
+    server_watch(server, peer, peer_ready, NULL);
   }
   if (getenv("SHOT")) {
     const int timer = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC);

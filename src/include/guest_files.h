@@ -17,6 +17,9 @@
 #define HOST_VIRGL HOST_DIR "/virgl"      /* Mesa's VTEST_SOCKET_NAME */
 #define HOST_SPEAKER HOST_DIR "/speaker"
 #define HOST_CONTROL HOST_DIR "/control" /* settings, a line each */
+#define HOST_CLIPBOARD                                                         \
+  HOST_DIR "/clipboard" /* a desktop's clipboard bridge, length-prefixed text  \
+                         */
 
 /* How much sound waits in the speaker's pipe: 43 ms of it. With the 64 KiB that
  * a pipe has by itself it would be 341. */

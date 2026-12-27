@@ -14,6 +14,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 #include <wayland-client.h>
 #include <xdg-shell-client-protocol.h>
@@ -21,6 +23,7 @@
 #define UTF8 "text/plain;charset=utf-8"
 #define GUEST "from guest"
 #define ANDROID "from android"
+#define BRIDGE "from bridge"
 
 struct client {
   struct wl_display *display;
@@ -202,6 +205,57 @@ static void write_fifo(const char *path, const char *text) {
   close(fd);
 }
 
+static int open_peer(const char *path) {
+  for (int i = 0; i < 100; i++) {
+    const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    struct sockaddr_un at = {.sun_family = AF_UNIX};
+    snprintf(at.sun_path, sizeof(at.sun_path), "%s", path);
+    if (fd >= 0 && connect(fd, (struct sockaddr *)&at, sizeof(at)) == 0)
+      return fd;
+    if (fd >= 0)
+      close(fd);
+    usleep(20000);
+  }
+  return -1;
+}
+
+static bool read_all(int fd, void *out, size_t size) {
+  uint8_t *bytes = out;
+  size_t used = 0;
+  while (used < size) {
+    struct pollfd ready = {.fd = fd, .events = POLLIN};
+    if (poll(&ready, 1, 2000) <= 0)
+      return false;
+    const ssize_t n = read(fd, bytes + used, size - used);
+    if (n <= 0)
+      return false;
+    used += (size_t)n;
+  }
+  return true;
+}
+
+static bool read_frame(int fd, char *out, size_t size) {
+  uint8_t hdr[4];
+  if (!read_all(fd, hdr, sizeof(hdr)))
+    return false;
+  const size_t length = ((size_t)hdr[0] << 24) | ((size_t)hdr[1] << 16) |
+                        ((size_t)hdr[2] << 8) | hdr[3];
+  if (!length || length >= size)
+    return false;
+  if (!read_all(fd, out, length))
+    return false;
+  out[length] = '\0';
+  return true;
+}
+
+static bool send_frame(int fd, const char *text) {
+  const size_t size = strlen(text);
+  const uint8_t hdr[4] = {(uint8_t)(size >> 24), (uint8_t)(size >> 16),
+                          (uint8_t)(size >> 8), (uint8_t)size};
+  return write(fd, hdr, sizeof(hdr)) == (ssize_t)sizeof(hdr) &&
+         write(fd, text, size) == (ssize_t)size;
+}
+
 static bool read_offer(struct client *c, char *out, size_t size) {
   for (int i = 0; i < 100; i++) {
     if (c->selection && strstr(c->mimes, "UTF8_STRING"))
@@ -234,7 +288,7 @@ static bool read_offer(struct client *c, char *out, size_t size) {
 }
 
 int main(int argc, char **argv) {
-  if (argc != 4)
+  if (argc != 4 && argc != 5)
     return 2;
   struct client *c = connect_to(argv[1]);
   show_window(c);
@@ -251,6 +305,16 @@ int main(int argc, char **argv) {
   expect(sends >= 1, "the server read the guest's selection");
   expect(reached, "the guest's text reached the host clipboard");
 
+  int peer = -1;
+  char from_peer[64] = "";
+  if (argc == 5) {
+    peer = open_peer(argv[4]);
+    expect(peer >= 0, "the guest clipboard bridge connected");
+    expect(peer >= 0 && read_frame(peer, from_peer, sizeof(from_peer)) &&
+               !strcmp(from_peer, GUEST),
+           "the clipboard bridge got the guest's latest text");
+  }
+
   /* Android copies: the server should offer it as a selection, and the guest
    * should be able to paste it. */
   write_fifo(argv[3], ANDROID);
@@ -259,6 +323,10 @@ int main(int argc, char **argv) {
          "the guest heard Android's selection");
   expect(!strcmp(got, ANDROID), "the guest pasted Android's text");
   expect(file_is(argv[2], GUEST), "the host's own text did not echo back");
+  if (peer >= 0)
+    expect(read_frame(peer, from_peer, sizeof(from_peer)) &&
+               !strcmp(from_peer, ANDROID),
+           "the clipboard bridge got Android's text");
 
   /* A selection larger than the limit is dropped, not written to Android. */
   signal(SIGPIPE, SIG_IGN);
@@ -269,6 +337,18 @@ int main(int argc, char **argv) {
   usleep(100000);
   roundtrip(c);
   expect(file_is(argv[2], GUEST), "an oversized selection reached the host");
+  if (peer >= 0) {
+    expect(send_frame(peer, BRIDGE), "the clipboard bridge sent its text");
+    bool bridged = false;
+    for (int i = 0; i < 100 && !bridged; i++) {
+      roundtrip(c);
+      bridged = file_is(argv[2], BRIDGE);
+      if (!bridged)
+        usleep(20000);
+    }
+    expect(bridged, "the clipboard bridge's text reached the host clipboard");
+    close(peer);
+  }
   wl_data_source_destroy(source);
   wl_display_disconnect(c->display);
   if (!failed)

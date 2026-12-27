@@ -588,6 +588,8 @@ static void close_files(const struct guest_fds *fds) {
     close(fds->speaker);
   if (fds->control >= 0)
     close(fds->control);
+  if (fds->clipboard >= 0)
+    close(fds->clipboard);
 }
 
 /* A container's root may write here too, and a folder of its by one of our
@@ -610,6 +612,7 @@ static void remove_files(void) {
   clear(HOST_VIRGL);
   clear(HOST_SPEAKER);
   clear(HOST_CONTROL);
+  clear(HOST_CLIPBOARD);
   clear(HOST_DIR "/env"); /* up to 1.5.0, and the folder outlives an update */
 }
 
@@ -638,7 +641,7 @@ static int listening(const char *path) {
  * with a bind mount. The screen's gets its name last, so a desktop that starts
  * the moment it appears finds it listening, and the rest there. */
 static bool fill_folder(struct guest_fds *fds) {
-  *fds = (struct guest_fds){-1, -1, -1, -1};
+  *fds = (struct guest_fds){-1, -1, -1, -1, -1};
   mkdir(ZG_DIR, 0755);
   if (mkdir(HOST_DIR, 0755) < 0 && errno != EEXIST)
     return files_failed(fds, HOST_DIR);
@@ -669,6 +672,9 @@ static bool fill_folder(struct guest_fds *fds) {
           : -1;
   if (fds->control < 0)
     return files_failed(fds, HOST_CONTROL);
+  fds->clipboard = listening(HOST_CLIPBOARD);
+  if (fds->clipboard < 0)
+    return files_failed(fds, HOST_CLIPBOARD);
   if (rename(HOST_FRESH, HOST_SOCKET) < 0)
     return files_failed(fds, HOST_SOCKET);
   return true;
@@ -907,13 +913,14 @@ static enum end visit(struct daemon *d, int first) {
     trim_log();
     keep_virgl(d);
     const bool crowd = unread(pair[0]) > CROWD_BYTES;
-    struct pollfd fds[4 + MAX_KEYS] = {
+    struct pollfd fds[5 + MAX_KEYS] = {
         {.fd = pair[0], .events = POLLIN},
         {.fd = signal_fd, .events = POLLIN},
         {.fd = input.watch, .events = POLLIN},
-        {.fd = crowd ? -1 : d->guest.listen, .events = POLLIN}};
+        {.fd = crowd ? -1 : d->guest.listen, .events = POLLIN},
+        {.fd = crowd ? -1 : d->guest.clipboard, .events = POLLIN}};
     for (int i = 0; i < input.key_count; i++)
-      fds[4 + i] = (struct pollfd){.fd = input.keys[i], .events = POLLIN};
+      fds[5 + i] = (struct pollfd){.fd = input.keys[i], .events = POLLIN};
     const long long now = now_ms();
     long long wait = crowd ? 100 : 2000;
     if (held_since && held_since + HOLD_MS - now < wait)
@@ -922,7 +929,7 @@ static enum end visit(struct daemon *d, int first) {
       wait = floor_until - now;
     if (shot_busy && shot_due - now < wait)
       wait = shot_due - now;
-    if (poll(fds, (nfds_t)(4 + input.key_count), wait > 0 ? (int)wait : 0) <
+    if (poll(fds, (nfds_t)(5 + input.key_count), wait > 0 ? (int)wait : 0) <
             0 &&
         errno != EINTR)
       break;
@@ -973,8 +980,18 @@ static enum end visit(struct daemon *d, int first) {
       if (client >= 0)
         hand_over(pair[0], client);
     }
+    if (fds[4].revents && !done) {
+      const int bridge = accept4(d->guest.clipboard, NULL, NULL, SOCK_CLOEXEC);
+      if (bridge >= 0) {
+        const struct control_message message = {.type =
+                                                    CONTROL_CLIPBOARD_CLIENT};
+        if (!send_fd(pair[0], &message, sizeof(message), bridge))
+          done = true;
+        close(bridge);
+      }
+    }
     for (int i = 0; i < input.key_count; i++) {
-      if (!fds[4 + i].revents)
+      if (!fds[5 + i].revents)
         continue;
       const struct pressed pressed = input_pressed(&input, i);
       if (pressed.volume_down)
