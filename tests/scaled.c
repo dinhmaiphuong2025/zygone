@@ -498,6 +498,16 @@ static void settle(struct wl_display *display) {
   }
 }
 
+static void ask_shot(void) {
+  const char *path = getenv("SHOT_TRIGGER");
+  if (!path)
+    return;
+  const int fd = open(path, O_WRONLY | O_CLOEXEC);
+  if (fd < 0 || write(fd, "1", 1) != 1)
+    perror(path);
+  close(fd);
+}
+
 static void send_events(const char *path, const struct input_event *events,
                         size_t bytes) {
   const int fd = open(path, O_WRONLY | O_CLOEXEC);
@@ -1595,6 +1605,8 @@ int main(int argc, char **argv) {
            panel_at(seen, width, width / 2, 0) == 0xff204060u,
            panel_at(seen, width, width / 2, height - tall - 1) == 0xff204060u,
            1, 1);
+    ask_shot();
+    settle(display);
     /* A menu opened downwards from its bottom line: not under the keyboard. */
     struct xdg_positioner *place = xdg_wm_base_create_positioner(base);
     xdg_positioner_set_size(place, 100, 200);

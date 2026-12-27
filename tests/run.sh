@@ -145,8 +145,9 @@ MENU=1 server
 check "More's Screenshot row" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H extras
 check "the server ends after it" ended
 check "Screenshot asked the server" grep -q "^screenshot$" "$T/log"
-MENU=1 SHOT="$T/kbshot.png" SHOT_MS=3000 server
-check "Zygone's keyboard is shown for its screenshot" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H keyboard
+mkfifo "$T/shot-trigger"
+MENU=1 SHOT="$T/kbshot.png" SHOT_TRIGGER="$T/shot-trigger" server
+check "Zygone's keyboard is shown for its screenshot" env SHOT_TRIGGER="$T/shot-trigger" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H keyboard
 check "the server ends after it" ended
 check "the screenshot includes Zygone's keyboard" python3 tests/test_shot_keyboard.py "$T/kbshot.png" $W $H
 MENU=1 TURN=90 server

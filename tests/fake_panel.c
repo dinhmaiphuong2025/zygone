@@ -303,11 +303,11 @@ static void menu_screenshot(void *data) {
   fflush(stdout);
 }
 
-/* SHOT: take a PNG once, a second in, after the window has drawn. */
-static void take_shot(int fd, void *data) {
-  (void)data;
-  uint64_t ticks;
-  if (read(fd, &ticks, sizeof(ticks)) != (ssize_t)sizeof(ticks) || !ticks)
+/* SHOT: take a PNG once, a second in, after the window has drawn. With
+ * SHOT_TRIGGER, take it when a byte arrives on that fifo instead. */
+static bool shot_done;
+static void take_shot_now(void) {
+  if (shot_done)
     return;
   const char *path = getenv("SHOT");
   if (!path)
@@ -317,6 +317,21 @@ static void take_shot(int fd, void *data) {
     server_screenshot(server, out);
   puts("shot");
   fflush(stdout);
+  shot_done = true;
+}
+
+static void take_shot(int fd, void *data) {
+  (void)data;
+  uint64_t ticks;
+  if (read(fd, &ticks, sizeof(ticks)) == (ssize_t)sizeof(ticks) && ticks)
+    take_shot_now();
+}
+
+static void shot_trigger(int fd, void *data) {
+  (void)data;
+  char byte;
+  if (read(fd, &byte, 1) == 1)
+    take_shot_now();
 }
 
 /* A cursor's layer over a copied picture, which has the cursor in it, is a
@@ -667,15 +682,15 @@ int main(int argc, char **argv) {
     return 1;
   if (getenv("MENU"))
     server_brightness(server, 60);
-  if (getenv("SHOT")) {
+  if (getenv("SHOT_TRIGGER")) {
+    const int trigger =
+        open(getenv("SHOT_TRIGGER"), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+    if (trigger >= 0)
+      server_watch(server, trigger, shot_trigger, NULL);
+  } else if (getenv("SHOT")) {
     const int timer = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC);
-    const char *ms = getenv("SHOT_MS");
-    const long long ns = (ms ? atoll(ms) : 1000LL) * 1000000LL;
-    timerfd_settime(
-        timer, 0,
-        &(struct itimerspec){.it_value = {.tv_sec = ns / 1000000000LL,
-                                          .tv_nsec = ns % 1000000000LL}},
-        NULL);
+    timerfd_settime(timer, 0, &(struct itimerspec){.it_value = {.tv_sec = 1}},
+                    NULL);
     server_watch(server, timer, take_shot, NULL);
   }
   if (argc >= 7) {

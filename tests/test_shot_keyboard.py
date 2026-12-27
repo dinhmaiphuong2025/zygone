@@ -1,46 +1,19 @@
-"""Checks that a screenshot of the desktop includes Zygone's keyboard.
+"""A screenshot of the desktop includes Zygone's keyboard where it is drawn.
 usage: test_shot_keyboard.py PNG WIDTH HEIGHT"""
-import struct
 import sys
-import zlib
+from png import Png, expect
 
-path, width, height = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
-raw = open(path, "rb").read()
-if raw[:8] != b"\x89PNG\r\n\x1a\n":
-    sys.exit("not a PNG")
-pos = 8
-idat = b""
-while pos + 8 <= len(raw):
-    size, kind = struct.unpack(">I4s", raw[pos:pos + 8])
-    body = raw[pos + 8:pos + 8 + size]
-    pos += 12 + size
-    if kind == b"IHDR":
-        w, h = struct.unpack(">II", body[:8])
-        if (w, h) != (width, height):
-            sys.exit("wrong size: %dx%d" % (w, h))
-    elif kind == b"IDAT":
-        idat += body
-pixels = zlib.decompress(idat)
-stride = 1 + width * 4
-
-
-def pixel(x, y):
-    row = pixels[y * stride:(y + 1) * stride]
-    i = 1 + x * 4
-    return tuple(row[i:i + 3])
-
-
-# The guest's window is 0xff204060 in the keyboard test. A key's opaque
-# fill is 0x262626.
-if pixel(width // 2, 10) != (32, 64, 96):
-    sys.exit("the guest is not at the top")
-found = False
-for y in range(height // 2, height, 5):
-    for x in range(0, width, 5):
-        if pixel(x, y) == (38, 38, 38):
-            found = True
-            break
-    if found:
-        break
-if not found:
-    sys.exit("no keyboard keys in the bottom half")
+image = Png(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]))
+w, h = image.width, image.height
+short, long = sorted((w, h))
+u = min(short / 360, long / 780)  # menu_u(), as osk.c counts it
+top = h - round((194 if w > h else 250) * u)
+unit = (w / u - 2 * 12 - 9 * 4) / 10  # one key in u; OSK_EDGE, OSK_GAP
+x = round((12 + unit / 2) * u)
+# The first key of the strip and of qwerty: inside each key, above its glyph.
+expect(image, {
+    (w // 2, 10): (32, 64, 96),
+    (w // 2, top - 10): (32, 64, 96),
+    (x, top + round(12 * u)): (38, 38, 38),
+    (x, top + round(56 * u)): (38, 38, 38),
+})
