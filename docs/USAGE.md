@@ -68,10 +68,10 @@ Settings are kept, and a running zygone changes at once.
 - **After a takeover of a desktop that was already shown ends on Volume Down,** nobody can connect for 5
   seconds, so a desktop that restarts itself does not take the screen right back.
 - **Screenshots** are composed by Zygone, not SurfaceFlinger, and written under
-  `/data/media/0/DCIM/Screenshots`, visible as `/sdcard/DCIM/Screenshots`. Zygone's menu, keyboard and button
-  are not part of the PNG.
+  `/data/media/0/DCIM/Screenshots`, visible as `/sdcard/DCIM/Screenshots`. Zygone's menu and button are not
+  part of the PNG; its keyboard is included while it is shown.
 - **Clipboard sync** is off until `clipboard on`. Only text is synced, both ways. It needs Android's clipboard
-  service, so it is inactive during a takeover.
+  service, so it is inactive during a takeover. Opening the clipboard panel turns it on.
 
 ## check
 
@@ -133,9 +133,9 @@ daemon first if none runs, and `clawd` ends with him. While a container's deskto
 /data/local/zygone/bin/zygone screenshot
 ```
 
-Saves a PNG of the desktop Zygone is showing. Zygone composes the picture itself from the guest's surfaces
-and the cursor, without asking SurfaceFlinger for a screenshot, so it also works in a takeover. Zygone's own
-menu and on-screen keyboard are not part of the PNG. The same picture can be saved from
+Saves a PNG of the desktop Zygone is showing. Zygone composes the picture itself from the guest's surfaces,
+the cursor and its own keyboard when that is up, without asking SurfaceFlinger for a screenshot, so it also
+works in a takeover. Zygone's menu and button are not part of the PNG. The same picture can be saved from
 [Zygone's menu](INPUT.md#zygones-menu), More, Screenshot, without a shell while the desktop is shown.
 
 The file goes to `/data/media/0/DCIM/Screenshots`, which Android shows as
@@ -148,8 +148,10 @@ asked to index it at once; in a takeover it is indexed when Android's UI comes b
 `/data/local/zygone/bin/zygone clipboard on|off`: sync text between the guest's Wayland selection and Android's
 clipboard. Off until turned on, and kept as a setting. Only UTF-8 text is synced, at most 256 KiB in either
 direction. The guest's selection is read when it changes, and Android's clipboard is read when sync turns on and
-when Android's clipboard changes; the same text does not bounce back. [Zygone's menu](INPUT.md#zygones-menu),
-More, Clipboard changes the same setting while the desktop is shown.
+when Android's clipboard changes; the same text does not bounce back.
+[Zygone's menu](INPUT.md#zygones-menu), More, Clipboard opens the clipboard panel of the last copied texts. Its
+first entry is the current clipboard; tapping an entry makes it the clipboard on both sides again, `x` removes
+that entry, and Clear removes all of them. Opening the panel turns clipboard sync on if it was off.
 
 The guest is not trusted. While sync is on, any process in the guest can read Android's clipboard and replace it
 with text of its own, so leave it off unless you need it. Android's clipboard service is part of

@@ -110,6 +110,8 @@ static void clip_reader_cancel(struct server *server) {
   reader.fd = -1;
 }
 
+static void clip_history_add(struct server *server, const uint8_t *bytes,
+                             size_t size);
 static void clip_reader_finish(struct clip_reader *r, bool ok) {
   struct server *server = r->server;
   uint8_t *bytes = r->bytes;
@@ -117,7 +119,12 @@ static void clip_reader_finish(struct clip_reader *r, bool ok) {
   const uint64_t gen = r->gen;
   r->bytes = NULL; /* clip_reader_cancel() frees only what is still here */
   clip_reader_cancel(server);
-  if (!ok || !server->clipboard_on || gen != server->clip_gen || !size) {
+  if (!ok || gen != server->clip_gen || !size) {
+    free(bytes);
+    return;
+  }
+  clip_history_add(server, bytes, size);
+  if (!server->clipboard_on) {
     free(bytes);
     return;
   }
@@ -628,10 +635,43 @@ bool server_clipboard_guest_text(const struct server *server) {
          clip_mime(server->selection) != NULL;
 }
 
-void server_clipboard_from_host(struct server *server, const void *bytes,
-                                size_t size) {
-  if (!server->clipboard_on || !bytes || !size || size > ZG_CLIP_MAX)
+static void clip_history_add(struct server *server, const uint8_t *bytes,
+                             size_t size) {
+  if (!bytes || !size || size > ZG_CLIP_MAX)
     return;
+  int found = -1;
+  for (int i = 0; i < server->clip_hist_count; i++)
+    if (server->clip_hist[i].size == size &&
+        !memcmp(server->clip_hist[i].bytes, bytes, size)) {
+      found = i;
+      break;
+    }
+  if (found > 0) {
+    const struct clip_entry moved = server->clip_hist[found];
+    memmove(&server->clip_hist[1], &server->clip_hist[0],
+            (size_t)found * sizeof(server->clip_hist[0]));
+    server->clip_hist[0] = moved;
+  } else if (found < 0) {
+    if (server->clip_hist_count == ZG_CLIP_HISTORY) {
+      free(server->clip_hist[ZG_CLIP_HISTORY - 1].bytes);
+      server->clip_hist_count--;
+    }
+    uint8_t *copy = malloc(size);
+    if (!copy)
+      return;
+    memcpy(copy, bytes, size);
+    memmove(&server->clip_hist[1], &server->clip_hist[0],
+            (size_t)server->clip_hist_count * sizeof(server->clip_hist[0]));
+    server->clip_hist[0].bytes = copy;
+    server->clip_hist[0].size = size;
+    server->clip_hist_count++;
+  }
+  if (server->menu.open && server->menu.clipboard_open)
+    menu_draw(server);
+}
+
+static void clip_give_guest(struct server *server, const uint8_t *bytes,
+                            size_t size) {
   const uint64_t hash = clip_hash(bytes, size);
   if (server->clip_have && server->clip_hash == hash)
     return;
@@ -664,8 +704,63 @@ void server_clipboard_from_host(struct server *server, const void *bytes,
   set_selection_to(server, source);
 }
 
+void server_clipboard_from_host(struct server *server, const void *bytes,
+                                size_t size) {
+  if (!server->clipboard_on || !bytes || !size || size > ZG_CLIP_MAX)
+    return;
+  clip_history_add(server, bytes, size);
+  clip_give_guest(server, bytes, size);
+}
+
+bool server_clipboard_use(struct server *server, int index) {
+  if (index < 0 || index >= server->clip_hist_count)
+    return false;
+  const uint8_t *bytes = server->clip_hist[index].bytes;
+  const size_t size = server->clip_hist[index].size;
+  uint8_t *copy = malloc(size);
+  if (!copy)
+    return false;
+  memcpy(copy, bytes, size);
+  if (index > 0) {
+    const struct clip_entry moved = server->clip_hist[index];
+    memmove(&server->clip_hist[1], &server->clip_hist[0],
+            (size_t)index * sizeof(server->clip_hist[0]));
+    server->clip_hist[0] = moved;
+  }
+  clip_give_guest(server, copy, size);
+  if (server->clipboard_on && server->events.clipboard)
+    server->events.clipboard(server->events.data, copy, size);
+  free(copy);
+  if (server->menu.open && server->menu.clipboard_open)
+    menu_draw(server);
+  return true;
+}
+
+void server_clipboard_forget(struct server *server, int index) {
+  if (index < 0 || index >= server->clip_hist_count)
+    return;
+  free(server->clip_hist[index].bytes);
+  memmove(&server->clip_hist[index], &server->clip_hist[index + 1],
+          (size_t)(server->clip_hist_count - index - 1) *
+              sizeof(server->clip_hist[0]));
+  server->clip_hist_count--;
+  if (server->menu.open && server->menu.clipboard_open)
+    menu_draw(server);
+}
+
+void server_clipboard_clear(struct server *server) {
+  for (int i = 0; i < server->clip_hist_count; i++)
+    free(server->clip_hist[i].bytes);
+  server->clip_hist_count = 0;
+  if (server->menu.open && server->menu.clipboard_open)
+    menu_draw(server);
+}
+
 void data_finish(struct server *server) {
   clip_reader_cancel(server);
+  for (int i = 0; i < server->clip_hist_count; i++)
+    free(server->clip_hist[i].bytes);
+  server->clip_hist_count = 0;
   struct clip_sending *sending, *next;
   wl_list_for_each_safe(sending, next, &server->clip_sends, link) {
     wl_event_source_remove(sending->source);

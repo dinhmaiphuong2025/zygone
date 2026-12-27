@@ -694,6 +694,11 @@ int main(int argc, char **argv) {
                                                  .empty_ms = 2000});
   if (!server)
     return 1;
+  if (getenv("CLIP_SEED")) {
+    const char *seed = getenv("CLIP_SEED");
+    server_clipboard(server, true);
+    server_clipboard_from_host(server, (const uint8_t *)seed, strlen(seed));
+  }
   if (getenv("CLIP_OUT") || getenv("CLIP_IN")) {
     server_clipboard(server, true);
     if (getenv("CLIP_IN")) {
@@ -704,8 +709,13 @@ int main(int argc, char **argv) {
   }
   if (getenv("SHOT")) {
     const int timer = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC);
-    timerfd_settime(timer, 0, &(struct itimerspec){.it_value = {.tv_sec = 1}},
-                    NULL);
+    const char *ms = getenv("SHOT_MS");
+    const long long ns = (ms ? atoll(ms) : 1000LL) * 1000000LL;
+    timerfd_settime(
+        timer, 0,
+        &(struct itimerspec){.it_value = {.tv_sec = ns / 1000000000LL,
+                                          .tv_nsec = ns % 1000000000LL}},
+        NULL);
     server_watch(server, timer, take_shot, NULL);
   }
   if (getenv("MENU"))

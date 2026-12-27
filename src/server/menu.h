@@ -66,6 +66,13 @@ static inline double menu_tab_x(int tab) { return 12 + tab * 63; }
 #define MENU_DIMMER_X 194
 #define MENU_BRIGHTER_X 282
 #define MENU_BRIGHTNESS_LEAST 10 /* the menu never blacks the panel out */
+/* The clipboard panel replaces the tabs and stage inside the same card. */
+#define MENU_CLIP_HEADER_Y 12
+#define MENU_CLIP_HEADER_H 44
+#define MENU_CLIP_BACK_X 12
+#define MENU_CLIP_BACK_W 68
+#define MENU_CLIP_CLEAR_X 252
+#define MENU_CLIP_CLEAR_W 68
 /* Android, Keyboard, Camera, Screenshot, Clipboard, Brightness. */
 #define MENU_ROWS 6
 /* How far the list scrolls, in u. The scroll bar at card x 323 to 326. */

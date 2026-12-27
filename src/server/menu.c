@@ -44,6 +44,10 @@ enum target {
   SCREENSHOT_ROW,
   CLIPBOARD_ROW,
   SCROLL, /* a finger that went down on the list and moved: it scrolls */
+  CLIP_BACK,
+  CLIP_CLEAR,
+  CLIP_FIRST, /* + row in the clipboard history */
+  CLIP_DELETE = CLIP_FIRST + ZG_CLIP_HISTORY,
 };
 
 /* What a finger on the handle is doing. */
@@ -399,8 +403,14 @@ static void more_row(const struct canvas *c, const struct server *server,
     glyph(c, SHOT, 12 * u, (t + 14) * u, 20 * u, draw_colour(LABEL, 1), sheet);
     text_from(c, u, 44, t + 24, 14, 130, draw_colour(INK, 1), "Screenshot");
   } else if (row == 4) {
-    switch_row(c, u, t, target == CLIPBOARD_ROW, PASTE, "Clipboard", true,
-               server->clipboard_on);
+    const bool pressed = target == CLIPBOARD_ROW;
+    if (pressed)
+      draw_round_rect(c, 0, t * u, MENU_LIST_W * u, MENU_ROW_H * u, 10 * u,
+                      draw_colour(KEY, 0.60));
+    glyph(c, PASTE, 12 * u, (t + 14) * u, 20 * u, draw_colour(LABEL, 1), sheet);
+    text_from(c, u, 44, t + 24, 14, 130, draw_colour(INK, 1), "Clipboard");
+    draw_text(c, 278 * u, (t + 24) * u, 12 * u, 60 * u, draw_colour(LABEL, 1),
+              "Open");
   } else {
     const int percent = server->menu.brightness;
     char value[16];
@@ -505,6 +515,142 @@ static void show_card(struct server *server, const struct canvas *c) {
               (int)lround(y), density(panel));
 }
 
+static void clip_preview(const uint8_t *bytes, size_t size, char *out,
+                         size_t out_size) {
+  size_t at = 0, used = 0;
+  while (at < size && used + 1 < out_size) {
+    const uint8_t c = bytes[at];
+    if (c < 0x20 || c == 0x7f) {
+      out[used++] = ' ';
+      at++;
+      continue;
+    }
+    if (c < 0x80) {
+      out[used++] = (char)c;
+      at++;
+      continue;
+    }
+    size_t length = 0;
+    if ((c & 0xe0) == 0xc0)
+      length = 2;
+    else if ((c & 0xf0) == 0xe0)
+      length = 3;
+    else if ((c & 0xf8) == 0xf0)
+      length = 4;
+    bool valid = length > 0 && at + length <= size;
+    for (size_t i = 1; valid && i < length; i++)
+      valid = (bytes[at + i] & 0xc0) == 0x80;
+    if (!valid) {
+      at++;
+      continue;
+    }
+    if (used + length + 1 > out_size)
+      break;
+    memcpy(out + used, bytes + at, length);
+    used += length;
+    at += length;
+  }
+  if (at < size && used + 4 <= out_size) {
+    out[used++] = '.';
+    out[used++] = '.';
+    out[used++] = '.';
+  }
+  out[used] = '\0';
+}
+
+static void clip_button(const struct canvas *c, double u, double x, double w,
+                        const char *label, bool pressed, bool enabled) {
+  const double y = MENU_CLIP_HEADER_Y;
+  draw_round_rect(c, x * u, y * u, w * u, MENU_CLIP_HEADER_H * u, 10 * u,
+                  draw_colour(pressed ? INK : KEY, 1));
+  draw_round_frame(c, x * u, y * u, w * u, MENU_CLIP_HEADER_H * u, 10 * u, u,
+                   draw_colour(INK, enabled ? 0.40 : 0.12));
+  draw_text(c, (x + w / 2) * u, (y + MENU_CLIP_HEADER_H / 2) * u, 12 * u,
+            (w - 8) * u, draw_colour(enabled ? (pressed ? 0 : INK) : LABEL, 1),
+            label);
+}
+
+static void clip_row(const struct canvas *c, const struct server *server,
+                     double u, int row, double t, int target) {
+  const uint32_t sheet = draw_colour(0, 0.88);
+  if (target == CLIP_FIRST + row)
+    draw_round_rect(c, 0, t * u, MENU_LIST_W * u, MENU_ROW_H * u, 10 * u,
+                    draw_colour(KEY, 0.60));
+  glyph(c, PASTE, 12 * u, (t + 14) * u, 20 * u, draw_colour(LABEL, 1), sheet);
+  char preview[96];
+  clip_preview(server->clip_hist[row].bytes, server->clip_hist[row].size,
+               preview, sizeof(preview));
+  text_from(c, u, 44, t + 24, 13, 208, draw_colour(INK, 1), preview);
+  const bool remove = target == CLIP_DELETE + row;
+  if (remove)
+    draw_round_rect(c, 280 * u, (t + 10) * u, 28 * u, 28 * u, 8 * u,
+                    draw_colour(INK, 1));
+  draw_text(c, 294 * u, (t + 24) * u, 13 * u, 24 * u,
+            draw_colour(remove ? 0 : LABEL, 1), "x");
+}
+
+static double clip_list_most(const struct server *server) {
+  const double all = server->clip_hist_count * MENU_ROW_H;
+  return all > MENU_LIST_H ? all - MENU_LIST_H : 0;
+}
+
+static void draw_clipboard_card(struct server *server) {
+  struct panel *panel = server->panel;
+  const double most = clip_list_most(server);
+  if (server->menu.scroll > most)
+    server->menu.scroll = most;
+  const double u = u_of(panel) * density(panel);
+  const int w = (int)ceil(MENU_CARD_W * u), h = (int)ceil(MENU_CARD_H * u);
+  const int target = server->menu.target;
+  struct canvas c = {calloc((size_t)w * (size_t)h, 4), w, h};
+  if (!c.pixels)
+    return;
+  draw_round_rect(&c, 0, 0, MENU_CARD_W * u, MENU_CARD_H * u, 22 * u,
+                  draw_colour(0, 0.88));
+  draw_round_frame(&c, 0, 0, MENU_CARD_W * u, MENU_CARD_H * u, 22 * u, u,
+                   draw_colour(INK, 0.12));
+  clip_button(&c, u, MENU_CLIP_BACK_X, MENU_CLIP_BACK_W, "Back",
+              target == CLIP_BACK, true);
+  draw_text(&c, MENU_CARD_W / 2.0 * u,
+            (MENU_CLIP_HEADER_Y + MENU_CLIP_HEADER_H / 2.0) * u, 16 * u,
+            110 * u, draw_colour(INK, 1), "Clipboard");
+  clip_button(&c, u, MENU_CLIP_CLEAR_X, MENU_CLIP_CLEAR_W, "Clear",
+              target == CLIP_CLEAR, server->clip_hist_count > 0);
+
+  const int lw = (int)ceil(MENU_LIST_W * u), lh = (int)ceil(MENU_LIST_H * u);
+  struct canvas list = {calloc((size_t)lw * (size_t)lh, 4), lw, lh};
+  if (list.pixels) {
+    if (server->clip_hist_count == 0) {
+      draw_text(&list, MENU_LIST_W / 2.0 * u, MENU_LIST_H / 2.0 * u, 13 * u,
+                240 * u, draw_colour(LABEL, 1), "No copied text yet");
+    } else {
+      const double scroll = server->menu.scroll;
+      for (int i = 0; i < server->clip_hist_count; i++) {
+        const double t = i * MENU_ROW_H - scroll;
+        if ((t + MENU_ROW_H) * u < 0 || t * u > lh)
+          continue;
+        row_line(&list, u, i ? 1 : 0, t);
+        clip_row(&list, server, u, i, t, target);
+      }
+    }
+    draw_picture(&c, &list, (int)lround(MENU_LIST_X * u),
+                 (int)lround(MENU_LIST_Y * u), 0, lh);
+    if (most > 0) {
+      const double length =
+          fmax(24, MENU_LIST_H * MENU_LIST_H /
+                       (server->clip_hist_count * MENU_ROW_H));
+      draw_round_rect(
+          &c, MENU_SCROLL_X * u,
+          (MENU_LIST_Y + (MENU_LIST_H - length) * server->menu.scroll / most) *
+              u,
+          3 * u, length * u, 1.5 * u, draw_colour(INK, 0.30));
+    }
+    free(list.pixels);
+  }
+  show_card(server, &c);
+  free(c.pixels);
+}
+
 /* More from its kept pictures, or false if they are of something else. */
 static bool more_again(struct server *server, double u, int w, int h,
                        const struct more *now) {
@@ -528,6 +674,10 @@ static bool more_again(struct server *server, double u, int w, int h,
 }
 
 static void draw_card(struct server *server) {
+  if (server->menu.clipboard_open) {
+    draw_clipboard_card(server);
+    return;
+  }
   struct panel *panel = server->panel;
   const double u = u_of(panel) * density(panel); /* in the glass's pixels */
   const int w = (int)ceil(MENU_CARD_W * u), h = (int)ceil(MENU_CARD_H * u);
@@ -629,11 +779,15 @@ static void draw_card(struct server *server) {
 }
 
 /* A scroll step. */
+static double list_most(const struct server *server) {
+  return server->menu.clipboard_open ? clip_list_most(server) : MENU_LIST_MOST;
+}
+
 static void scrolled(void *data) {
   struct server *server = data;
   server->menu.scroll_queued = false;
   if (server->panel->menu && server->shown && server->menu.open &&
-      server->menu.tab == MENU_MORE)
+      (server->menu.clipboard_open || server->menu.tab == MENU_MORE))
     draw_card(server);
 }
 
@@ -714,6 +868,25 @@ static int card_target(const struct server *server, double x, double y) {
   y = (y - cy) / u;
   if (x < 0 || y < 0 || x > MENU_CARD_W || y > MENU_CARD_H)
     return NOTHING;
+  if (server->menu.clipboard_open) {
+    if (y >= MENU_CLIP_HEADER_Y &&
+        y <= MENU_CLIP_HEADER_Y + MENU_CLIP_HEADER_H) {
+      if (x >= MENU_CLIP_BACK_X && x <= MENU_CLIP_BACK_X + MENU_CLIP_BACK_W)
+        return CLIP_BACK;
+      if (x >= MENU_CLIP_CLEAR_X && x <= MENU_CLIP_CLEAR_X + MENU_CLIP_CLEAR_W)
+        return server->clip_hist_count ? CLIP_CLEAR : -1;
+      return -1;
+    }
+    const double lx = x - MENU_LIST_X, ly = y - MENU_LIST_Y;
+    if (lx < 0 || lx > MENU_LIST_W || ly < 0 || ly > MENU_LIST_H)
+      return -1;
+    const int row = (int)((ly + server->menu.scroll) / MENU_ROW_H);
+    if (row < 0 || row >= server->clip_hist_count)
+      return -1;
+    if (lx >= MENU_LIST_W - 36)
+      return CLIP_DELETE + row;
+    return CLIP_FIRST + row;
+  }
   if (y >= MENU_TAB_Y && y <= MENU_TAB_Y + MENU_TAB_H)
     for (int i = 0; i < MENU_TABS; i++)
       if (x >= menu_tab_x(i) && x <= menu_tab_x(i) + MENU_TAB_W)
@@ -822,6 +995,26 @@ static void act(void *data) {
   const int tab = server->menu.action_tab, action = server->menu.action;
   const int speed = mouse_percent(server);
   server->menu.actions--;
+  if (server->menu.clipboard_open) {
+    if (action == CLIP_BACK) {
+      server->menu.clipboard_open = false;
+      server->menu.scroll = 0;
+      menu_draw(server);
+    } else if (action == CLIP_CLEAR) {
+      server_clipboard_clear(server);
+    } else if (action >= CLIP_FIRST && action < CLIP_DELETE) {
+      const int row = action - CLIP_FIRST;
+      if (server_clipboard_use(server, row)) {
+        server->menu.open = false;
+        server->menu.clipboard_open = false;
+        server->menu.scroll = 0;
+        menu_draw(server);
+      }
+    } else if (action >= CLIP_DELETE) {
+      server_clipboard_forget(server, action - CLIP_DELETE);
+    }
+    return;
+  }
   if (action == LEAVE) {
     if (server->events.leave)
       server->events.leave(server->events.data);
@@ -831,7 +1024,14 @@ static void act(void *data) {
     if (server->events.screenshot)
       server->events.screenshot(server->events.data);
   } else if (action == CLIPBOARD_ROW) {
-    ask(server, CONTROL_CLIPBOARD, !server->clipboard_on);
+    server->menu.clipboard_open = true;
+    server->menu.scroll = 0;
+    if (!server->clipboard_on) {
+      server_clipboard(server, true);
+      if (server->events.setting)
+        server->events.setting(server->events.data, CONTROL_CLIPBOARD, 1);
+    }
+    menu_draw(server);
   } else if (action == DIMMER || action == BRIGHTER) {
     const int now = server->menu.brightness;
     ask(server, CONTROL_BRIGHTNESS,
@@ -940,8 +1140,8 @@ static bool on_list(const struct server *server, double x, double y) {
   card_corner(server, &cx, &cy);
   x = (x - cx) / u - MENU_LIST_X;
   y = (y - cy) / u - MENU_LIST_Y;
-  return server->menu.tab == MENU_MORE && x >= 0 && x <= MENU_LIST_W &&
-         y >= 0 && y <= MENU_LIST_H;
+  return (server->menu.clipboard_open || server->menu.tab == MENU_MORE) &&
+         x >= 0 && x <= MENU_LIST_W && y >= 0 && y <= MENU_LIST_H;
 }
 
 /* A finger that went down on the list and moved past the slop scrolls it, from
@@ -951,8 +1151,8 @@ static bool on_list(const struct server *server, double x, double y) {
  * went on scrolling for seconds after the finger lifted. */
 static void list_finger(struct server *server, double x, double y) {
   const double u = u_of(server->panel);
-  if (MENU_LIST_MOST <= 0 ||
-      !on_list(server, server->menu.press_x, server->menu.press_y))
+  const double most = list_most(server);
+  if (most <= 0 || !on_list(server, server->menu.press_x, server->menu.press_y))
     return;
   if (server->menu.target != SCROLL &&
       hypot(x - server->menu.press_x, y - server->menu.press_y) <=
@@ -962,8 +1162,7 @@ static void list_finger(struct server *server, double x, double y) {
   server->menu.target = SCROLL;
   const double dy = (y - server->menu.press_y) / u; /* down: back up */
   const double travel = fabs(dy) > MENU_SLOP ? dy - copysign(MENU_SLOP, dy) : 0;
-  server->menu.scroll =
-      fmin(fmax(server->menu.scroll0 - travel, 0), MENU_LIST_MOST);
+  server->menu.scroll = fmin(fmax(server->menu.scroll0 - travel, 0), most);
   if (first)
     menu_draw(server); /* the row it went down on is no longer pressed */
   else if (!server->menu.scroll_queued)
@@ -988,11 +1187,14 @@ void menu_finger(struct server *server, bool down, double x, double y) {
   server->menu.target = NOTHING;
   if (target == NOTHING && lifted == NOTHING) { /* beside it: done */
     server->menu.open = false;
+    server->menu.clipboard_open = false;
+    server->menu.scroll = 0;
     menu_draw(server);
     return;
   }
   if (target >= TAB && target < TAB + MENU_TABS && target == lifted) {
     server->menu.tab = target - TAB; /* drawn once, on its new tab */
+    server->menu.clipboard_open = false;
     server->menu.scroll = 0;
     menu_draw(server);
     return;

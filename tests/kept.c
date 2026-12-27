@@ -190,6 +190,22 @@ static bool touches(int width, int height, int steps) {
   return ok;
 }
 
+/* The clipboard panel's history needs data.c, which this test does not link. */
+void server_clipboard(struct server *server, bool on) {
+  (void)server;
+  (void)on;
+}
+bool server_clipboard_use(struct server *server, int index) {
+  (void)server;
+  (void)index;
+  return false;
+}
+void server_clipboard_forget(struct server *server, int index) {
+  (void)server;
+  (void)index;
+}
+void server_clipboard_clear(struct server *server) { (void)server; }
+
 int main(void) {
   srand(1);
   /* The second has rows of More that are no whole number of pixels. */

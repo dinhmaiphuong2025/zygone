@@ -23,10 +23,13 @@ A thin bar sits on the screen's right edge. Tap it, or swipe in from it, for a c
   [companion app](INSTALL.md#the-app) brings the desktop back.
 - **Keyboard** shows or hides [Zygone's own keyboard](#zygones-keyboard).
 - **Use the camera area** gives the desktop the strip beside the camera too. Off by default.
-- **Screenshot** saves a PNG of the guest's picture under `/sdcard/DCIM/Screenshots`, without the menu or
-  keyboard in it. It works during a takeover too; Android indexes it when its UI is back.
-- **Clipboard** turns text clipboard sync with Android on or off, like `zygone clipboard on|off`. It is off at
-  first; Android's clipboard service is absent during a takeover.
+- **Screenshot** saves a PNG of the guest's picture under `/sdcard/DCIM/Screenshots`. The menu and button are
+  left out; Zygone's keyboard is included when shown. It works during a takeover too; Android indexes it when
+  its UI is back.
+- **Clipboard** opens the clipboard panel: the recent texts copied in the guest or on Android, newest first.
+  Tap an entry to make it the clipboard on both sides, tap `x` on a row to drop it, or Clear to empty the
+  list. The first entry is the current clipboard. Opening the panel turns sync on if it was off; Android's
+  clipboard service is absent during a takeover.
 - **Brightness** of the panel, on Android's own scale. During a takeover it lasts until Android comes back.
 
 Tap beside the card to close it. Hold the bar for half a second to drag it along the edge or to the other edge.

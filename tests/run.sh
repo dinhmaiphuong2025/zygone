@@ -151,6 +151,14 @@ check "More's Screenshot and Clipboard rows" timeout 30 "$BIN/scaled" "$T/socket
 check "the server ends after it" ended
 check "Screenshot asked the server" grep -q "^screenshot$" "$T/log"
 check "Clipboard asked for 1" grep -q "^clipboard 1$" "$T/log"
+CLIP_SEED="clipboard panel text" CLIP_OUT="$T/clippanel.out" MENU=1 server
+check "Clipboard opens a panel of copied texts and a tap selects one" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H clippanel
+check "the server ends after it" ended
+check "the selected clipboard entry reached Android" sh -c "[ \"\$(cat '$T/clippanel.out')\" = 'clipboard panel text' ]"
+MENU=1 SHOT="$T/kbshot.png" SHOT_MS=3000 server
+check "Zygone's keyboard is shown for its screenshot" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H keyboard
+check "the server ends after it" ended
+check "the screenshot includes Zygone's keyboard" python3 tests/test_shot_keyboard.py "$T/kbshot.png" $W $H
 MENU=1 TURN=90 server
 check "Zygone's keyboard on a panel turned 90" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H keyboard 90
 check "the server ends after it" ended

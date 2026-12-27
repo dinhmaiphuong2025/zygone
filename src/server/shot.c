@@ -5,8 +5,9 @@
  * SurfaceFlinger screenshots have frozen or killed it on some phones, and in
  * a takeover there is no system_server for MediaStore.  render() already knows
  * how to draw every surface a guest has, including the cursor, so this uses
- * the same path and only adds the PNG wrapper.  Zygone's own menu and keyboard
- * are layers above that, and are left out on purpose.
+ * the same path and only adds the PNG wrapper.  Zygone's menu and button are
+ * layers above that and are left out; its on-screen keyboard is composed over
+ * the picture when it is shown.
  *
  * shortcut: PNG encoding runs on the server's thread; a phone screenshot is a
  * few hundred milliseconds. Move it to a worker if that pause matters. */
@@ -115,6 +116,7 @@ bool server_screenshot(struct server *server, int fd) {
   memset(pixels, 0, count * 4);
   render(server, pixels, width,
          (struct rect){0, 0, panel->width, panel->height});
+  osk_capture(server, pixels, width, height);
 
   const size_t raw = count * 4 + (size_t)height; /* filter bytes */
   const uLong bound = compressBound((uLong)raw);

@@ -3,6 +3,7 @@
 #ifndef ZG_SERVER_INTERNAL_H
 #define ZG_SERVER_INTERNAL_H
 
+#include "../include/control.h"
 #include "draw.h"
 #include "server.h"
 
@@ -26,6 +27,11 @@
 struct surface;
 struct data_source;
 struct buffer;
+
+struct clip_entry {
+  uint8_t *bytes;
+  size_t size;
+};
 
 /* The guest's pictures the panel has from one show(), bottom first. */
 struct group {
@@ -217,6 +223,7 @@ struct server {
       bool osk, camera, under, clipboard;
       int brightness;
     } more;
+    bool clipboard_open;    /* the clipboard history panel, instead of More */
     int action, action_tab; /* what act() does, and on which tab */
     int actions;            /* how many of it wait */
     int brightness;         /* the panel's, in percent: 0 for not known */
@@ -230,7 +237,9 @@ struct server {
   bool clipboard_on;             /* sync with Android's clipboard */
   uint64_t clip_hash;            /* the last text either side gave */
   bool clip_have;
-  uint64_t clip_gen;      /* bumps when the host's side wins */
+  uint64_t clip_gen; /* bumps when the host's side wins */
+  struct clip_entry clip_hist[ZG_CLIP_HISTORY];
+  int clip_hist_count;
   struct wl_list touches; /* wl_touch resources */
   struct touch_device *touch_device;
   int64_t pen_ms; /* when a pen in range last said something, else 0 */
@@ -505,6 +514,11 @@ void server_clipboard(struct server *server, bool on);
 bool server_clipboard_guest_text(const struct server *server);
 void server_clipboard_from_host(struct server *server, const void *bytes,
                                 size_t size);
+bool server_clipboard_use(struct server *server, int index);
+void server_clipboard_forget(struct server *server, int index);
+void server_clipboard_clear(struct server *server);
+void osk_capture(struct server *server, uint32_t *pixels, int width,
+                 int height);
 
 /* render.c */
 void render(struct server *server, uint32_t *pixels, int stride,

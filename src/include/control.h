@@ -29,6 +29,7 @@ enum screen_type {
 #define ACTIVE_MS 100
 /* Text larger than this is not synced between the guest and Android. */
 #define ZG_CLIP_MAX (256u * 1024u)
+#define ZG_CLIP_HISTORY 12
 
 /* What zygone mouse takes, in percent. */
 #define MOUSE_LEAST 10

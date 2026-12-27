@@ -80,6 +80,11 @@ bool server_clipboard_guest_text(const struct server *server);
  * what this server just handed to Android. */
 void server_clipboard_from_host(struct server *server, const void *bytes,
                                 size_t size);
+bool server_clipboard_use(struct server *server, int index);
+void server_clipboard_forget(struct server *server, int index);
+void server_clipboard_clear(struct server *server);
+void osk_capture(struct server *server, uint32_t *pixels, int width,
+                 int height);
 /* The panel's size or turn changed: windows and outputs are told. */
 void server_resized(struct server *server);
 /* fd gives struct input_event from a multi-touch screen whose axes end at max_x

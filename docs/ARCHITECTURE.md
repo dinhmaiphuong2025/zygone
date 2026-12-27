@@ -255,12 +255,15 @@ on a phone with a render node.
   becomes a server-owned selection that offers
   `text/plain;charset=utf-8`, `text/plain` and `UTF8_STRING`. Writes to a guest's pipe go through the event loop,
   at most 16 at once; a newer selection cancels the read before it. The same text is suppressed in both
-  directions, and sync is off by default because the guest is not trusted.
+  directions, and sync is off by default because the guest is not trusted. `data.c` keeps up to
+  `ZG_CLIP_HISTORY` (12) recent texts in memory for the clipboard panel; opening the panel turns sync on, and
+  tapping an entry makes it the guest's selection and hands it to Android.
 - `zygone screenshot` or More, Screenshot in the menu asks the daemon, which opens a temporary file under
   `/data/media/0/DCIM/Screenshots` and passes the descriptor in `CONTROL_SCREENSHOT`. The screen process composes
-  the guest's scene with `render()`, encodes a PNG with zlib (`shot.c`) and answers `SCREEN_SCREENSHOT`; the
-  daemon renames the file on success and asks MediaStore to index it when Android's UI is up. The menu, keyboard
-  and button layers are not included. A menu request uses `SCREEN_TAKE_SHOT` instead of `/data/local/zygone/request`.
+  the guest's scene with `render()`, adds the keyboard when it is shown with `osk_capture()`, encodes a PNG with
+  zlib (`shot.c`) and answers `SCREEN_SCREENSHOT`; the daemon renames the file on success and asks MediaStore to
+  index it when Android's UI is up. The menu and button layers are not included. A menu request uses
+  `SCREEN_TAKE_SHOT` instead of `/data/local/zygone/request`.
 
 - Every window gets the whole panel. A desktop is one window.
 - A window that draws at a whole scale, up to 8, gets the panel in its own units, and its pixels are the panel's. So a desktop's
