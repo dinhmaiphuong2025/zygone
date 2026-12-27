@@ -1605,8 +1605,10 @@ int main(int argc, char **argv) {
            panel_at(seen, width, width / 2, 0) == 0xff204060u,
            panel_at(seen, width, width / 2, height - tall - 1) == 0xff204060u,
            1, 1);
-    ask_shot();
-    settle(display);
+    if (getenv("SHOT_TRIGGER")) {
+      ask_shot();
+      settle(display);
+    }
     /* A menu opened downwards from its bottom line: not under the keyboard. */
     struct xdg_positioner *place = xdg_wm_base_create_positioner(base);
     xdg_positioner_set_size(place, 100, 200);
