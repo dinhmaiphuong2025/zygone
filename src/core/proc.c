@@ -109,13 +109,15 @@ void end_child(pid_t pid) {
 
 #define AID_SYSTEM 1000
 #define AID_GRAPHICS 1003
+#define AID_SHELL 2000
 
 bool become(uid_t id, const gid_t *groups, size_t count) {
   return setgroups(count, groups) == 0 && setresgid(id, id, id) == 0 &&
          setresuid(id, id, id) == 0;
 }
 
-void exec_java(int fds, const char *const argv[]) {
+static void exec_java_as(uid_t id, const gid_t *groups, size_t count, int fds,
+                         const char *const argv[]) {
   const char *all[24] = {"app_process", "/"};
   int i = 0;
   for (; i < 21 && argv[i]; i++)
@@ -129,14 +131,32 @@ void exec_java(int fds, const char *const argv[]) {
   sigemptyset(&none);
   sigprocmask(SIG_SETMASK, &none, NULL);
   setenv("CLASSPATH", PAYLOAD_JAR, 1);
-  const gid_t groups[] = {AID_GRAPHICS};
-  if (!become(AID_SYSTEM, groups, 1)) {
-    perror("become the system user");
+  if (!become(id, groups, count)) {
+    perror(id == AID_SHELL ? "become the shell user"
+                           : "become the system user");
     _exit(1);
   }
   execv("/system/bin/app_process", (char *const *)all);
   perror("app_process");
   _exit(127);
+}
+
+void exec_java(int fds, const char *const argv[]) {
+  const gid_t groups[] = {AID_GRAPHICS};
+  exec_java_as(AID_SYSTEM, groups, 1, fds, argv);
+}
+
+/* Android's clipboard service only lets a background reader have the
+ * clipboard when the calling package holds READ_CLIPBOARD_IN_BACKGROUND. The
+ * screen process runs as the system user and its package does not, while the
+ * shell package does. The daemon starts this helper as the shell user and
+ * passes it the connection to the screen process. */
+void exec_java_shell(int fd, const char *const argv[]) {
+  if (fd != 3 && dup2(fd, 3) < 0) {
+    perror("clipboard fd");
+    _exit(127);
+  }
+  exec_java_as(AID_SHELL, NULL, 0, 4, argv);
 }
 
 bool send_fd(int socket, const void *data, size_t size, int fd) {

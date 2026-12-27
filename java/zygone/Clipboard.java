@@ -6,7 +6,13 @@ import android.content.ClipData;
 import android.os.Binder;
 import android.os.IBinder;
 import android.os.Parcel;
+import android.os.ParcelFileDescriptor;
 import android.os.RemoteException;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.EOFException;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
@@ -14,17 +20,17 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Text clipboard between the guest and Android, through the clipboard service directly so that the main
- * thread, which is busy serving Wayland, never has to run a Looper. All binder work runs on one worker
- * thread; the native side gets the newest text through a pipe. The service's own background clipboard
- * restrictions still apply, and are logged rather than killing the visit.
+ * Text clipboard helper, run by zygone as the shell user. Android's clipboard service only allows a
+ * background reader to have the clipboard when its calling package holds READ_CLIPBOARD_IN_BACKGROUND;
+ * the shell package does, while the screen process's package does not. The screen process talks to
+ * this helper over a socket: four length bytes and UTF-8 text in each direction. All binder work runs
+ * on one worker thread.
  */
-final class Clipboard {
+public final class Clipboard {
     private static final int MAX = 256 * 1024;
-    private static final String PACKAGE = "android";
-    private static volatile boolean wanted;
-    private static volatile boolean registered;
-    private static volatile Object listener;
+    private static final String PACKAGE = "com.android.shell";
+    private static volatile DataOutputStream out;
+    private static Object listener;
     private static String last; // worker thread only
     private static String said; // worker thread only
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
@@ -50,66 +56,65 @@ final class Clipboard {
 
     private Clipboard() {}
 
-    private static native void fromAndroid(byte[] data);
-
-    static void enable(final boolean on, final boolean readNow) {
-        wanted = on;
+    public static void main(String[] args) throws Exception {
+        if (args.length < 1)
+            throw new IllegalArgumentException("usage: Clipboard FD");
+        ParcelFileDescriptor pfd = ParcelFileDescriptor.fromFd(Integer.parseInt(args[0]));
+        DataInputStream in = new DataInputStream(new FileInputStream(pfd.getFileDescriptor()));
+        out = new DataOutputStream(new FileOutputStream(pfd.getFileDescriptor()));
+        System.err.println("clipboard: helper started as " + PACKAGE);
         WORKER.execute(() -> {
-            if (on) {
-                try {
-                    Object service = service();
-                    if (!registered && service != null) {
-                        invoke(service, "addPrimaryClipChangedListener", listener());
-                        registered = true;
-                    }
-                    last = null;
-                    if (readNow && wanted)
-                        readClipboard(service);
-                } catch (Throwable e) {
-                    say(e);
-                }
-            } else {
-                try {
-                    if (registered) {
-                        Object service = service();
-                        if (service != null)
-                            invoke(service, "removePrimaryClipChangedListener", listener());
-                    }
-                } catch (Throwable ignored) {
-                    // the screen process is ending, or system_server is gone
-                }
-                registered = false;
-                last = null;
-            }
-        });
-    }
-
-    static void set(final byte[] data) {
-        if (data == null || data.length == 0 || data.length > MAX)
-            return;
-        final String text = new String(data, StandardCharsets.UTF_8);
-        WORKER.execute(() -> {
-            if (!wanted)
-                return;
             try {
                 Object service = service();
-                if (service == null)
+                if (service == null) {
+                    say(new IllegalStateException("no clipboard service"));
                     return;
-                ClipData clip = ClipData.newPlainText("zygone", text);
-                invoke(service, "setPrimaryClip", clip);
-                last = text;
+                }
+                invoke(service, "addPrimaryClipChangedListener", listener());
+                readClipboard(service);
             } catch (Throwable e) {
                 say(e);
             }
         });
+        try {
+            while (true) {
+                int length = in.readInt();
+                if (length <= 0 || length > MAX)
+                    throw new IllegalArgumentException("bad clipboard frame");
+                byte[] bytes = new byte[length];
+                in.readFully(bytes);
+                final String text = new String(bytes, StandardCharsets.UTF_8);
+                WORKER.execute(() -> setClipboard(text));
+            }
+        } catch (EOFException e) {
+            // the screen process ended or replaced the connection
+        } catch (Throwable e) {
+            say(e);
+        } finally {
+            WORKER.shutdownNow();
+            pfd.close();
+        }
+        System.exit(0);
+    }
+
+    private static void setClipboard(String text) {
+        try {
+            byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+            if (bytes.length == 0 || bytes.length > MAX)
+                return;
+            Object service = service();
+            if (service == null)
+                return;
+            last = text;
+            ClipData clip = ClipData.newPlainText("zygone", text);
+            invoke(service, "setPrimaryClip", clip);
+        } catch (Throwable e) {
+            say(e);
+        }
     }
 
     private static void scheduleRead() {
-        if (!wanted)
-            return;
         WORKER.execute(() -> {
-            if (!wanted)
-                return;
             try {
                 readClipboard(service());
             } catch (Throwable e) {
@@ -119,7 +124,7 @@ final class Clipboard {
     }
 
     private static void readClipboard(Object service) throws Exception {
-        if (service == null || !wanted)
+        if (service == null)
             return;
         Object got = invoke(service, "getPrimaryClip", null);
         if (!(got instanceof ClipData))
@@ -137,7 +142,22 @@ final class Clipboard {
         if (value.equals(last))
             return;
         last = value;
-        fromAndroid(bytes);
+        sendFrame(bytes);
+    }
+
+    private static void sendFrame(byte[] bytes) {
+        final DataOutputStream stream = out;
+        if (stream == null)
+            return;
+        synchronized (Clipboard.class) {
+            try {
+                stream.writeInt(bytes.length);
+                stream.write(bytes);
+                stream.flush();
+            } catch (Throwable e) {
+                say(e);
+            }
+        }
     }
 
     private static Object service() throws Exception {
@@ -204,8 +224,8 @@ final class Clipboard {
         return args;
     }
 
-    // The screen process serves the device's owner. myUserId() is hidden from
-    // the public SDK, so try it by name and fall back to user 0.
+    // The helper serves the device's owner. myUserId() is hidden from the public
+    // SDK, so try it by name and fall back to user 0.
     private static int userId() {
         for (String name : new String[] {"android.os.Process", "android.os.UserHandle"}) {
             try {
@@ -216,7 +236,7 @@ final class Clipboard {
         return 0;
     }
 
-    private static void say(Throwable e) {
+    private static synchronized void say(Throwable e) {
         String text = "clipboard: " + e;
         if (!text.equals(said)) {
             said = text;

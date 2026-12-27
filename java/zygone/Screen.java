@@ -348,16 +348,6 @@ public final class Screen {
         Power.interaction();
     }
 
-    /** Called by serve() when clipboard sync is turned on or off. */
-    private static void clipboardEnabled(boolean on, boolean readNow) {
-        Clipboard.enable(on, readNow);
-    }
-
-    /** Called by serve() with text the guest copied. */
-    private static void setClipboard(byte[] data) {
-        Clipboard.set(data);
-    }
-
     /** Android gets no touches while the guest is shown, and would turn the panel off. */
     @SuppressWarnings("deprecation") // the replacement is a window flag, and there is no window
     private static void stayAwake() {

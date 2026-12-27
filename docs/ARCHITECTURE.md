@@ -249,14 +249,15 @@ a touchpad,
 on a phone with a render node.
 - Copy and paste between the guest's clients works as before. When `zygone clipboard on` (`CLIPBOARD` in
   `/data/local/zygone`, or More, Clipboard in the menu), `data.c` also asks the current source for its UTF-8
-  text through a pipe, capped at `ZG_CLIP_MAX` (256 KiB). The screen process hands that text to Android's
-  clipboard service through
-  `java/zygone/Clipboard.java`, and text copied on Android becomes a server-owned selection that offers
+  text through a pipe, capped at `ZG_CLIP_MAX` (256 KiB). The daemon starts `java/zygone/Clipboard.java` as
+  the shell user, since Android's clipboard service only allows background reads from a package holding
+  `READ_CLIPBOARD_IN_BACKGROUND`, and connects it to the screen process over a socket. Text copied on Android
+  becomes a server-owned selection that offers
   `text/plain;charset=utf-8`, `text/plain` and `UTF8_STRING`. Writes to a guest's pipe go through the event loop,
   at most 16 at once; a newer selection cancels the read before it. The same text is suppressed in both
   directions, and sync is off by default because the guest is not trusted.
 - `zygone screenshot` or More, Screenshot in the menu asks the daemon, which opens a temporary file under
-  `/data/media/0/Pictures/Zygone` and passes the descriptor in `CONTROL_SCREENSHOT`. The screen process composes
+  `/data/media/0/DCIM/Screenshots` and passes the descriptor in `CONTROL_SCREENSHOT`. The screen process composes
   the guest's scene with `render()`, encodes a PNG with zlib (`shot.c`) and answers `SCREEN_SCREENSHOT`; the
   daemon renames the file on success and asks MediaStore to index it when Android's UI is up. The menu, keyboard
   and button layers are not included. A menu request uses `SCREEN_TAKE_SHOT` instead of `/data/local/zygone/request`.

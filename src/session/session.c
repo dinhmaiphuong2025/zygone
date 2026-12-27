@@ -164,12 +164,19 @@ static void media_own(const char *path, int fd) {
 static void media_scan(const char *path) {
   if (!media_path(path))
     return;
-  char uri[PATH_MAX + 16];
-  if (snprintf(uri, sizeof(uri), "file://%s", path) >= (int)sizeof(uri))
+  RUN(NULL, 0, "restorecon", path);
+  const char *const prefix = "/data/media/0/";
+  char shown[PATH_MAX], uri[PATH_MAX + 16];
+  if (snprintf(shown, sizeof(shown), "/storage/emulated/0/%s",
+               path + strlen(prefix)) >= (int)sizeof(shown) ||
+      snprintf(uri, sizeof(uri), "file://%s", shown) >= (int)sizeof(uri))
     return;
+  /* MediaStore's scan_file call is the one Android 10 and newer answer;
+   * the broadcast is what older releases and some ROMs still index with. */
+  RUN(NULL, 0, "content", "call", "--uri", "content://media", "--method",
+      "scan_file", "--arg", shown);
   RUN(NULL, 0, "am", "broadcast", "-a",
       "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", uri);
-  RUN(NULL, 0, "restorecon", path);
 }
 
 static const char *shown_picture(const char *path, char *out, size_t size) {
@@ -359,15 +366,90 @@ static void power(int screen_fd, bool on, int backlight) {
   send_fd(screen_fd, &message, sizeof(message), -1);
 }
 
+/* The Android clipboard helper runs as the shell user, because the clipboard
+ * service only allows background reads from that user's package. The screen
+ * process gets one end of the socket and sends and receives framed text. */
+struct clip_host {
+  pid_t pid;
+  int link;
+};
+
+static void clip_host_stop(struct clip_host *clip) {
+  if (clip->link >= 0) {
+    close(clip->link);
+    clip->link = -1;
+  }
+  if (clip->pid > 0) {
+    if (waitpid(clip->pid, NULL, WNOHANG) != clip->pid)
+      end_child(clip->pid);
+    clip->pid = 0;
+  }
+}
+
+static bool clip_host_start(struct clip_host *clip) {
+  if (clip->pid > 0) {
+    if (waitpid(clip->pid, NULL, WNOHANG) != clip->pid)
+      return true;
+    clip->pid = 0;
+    if (clip->link >= 0) {
+      close(clip->link);
+      clip->link = -1;
+    }
+  }
+  if (access("/system/bin/app_process", X_OK) < 0)
+    return false;
+  int pair[2];
+  if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) < 0) {
+    perror("clipboard socket");
+    return false;
+  }
+  const pid_t pid = fork();
+  if (pid < 0) {
+    perror("clipboard helper");
+    close(pair[0]);
+    close(pair[1]);
+    return false;
+  }
+  if (pid == 0) {
+    close(pair[0]);
+    exec_java_shell(pair[1],
+                    (const char *const[]){"zygone.Clipboard", "3", NULL});
+    _exit(127);
+  }
+  close(pair[1]);
+  clip->pid = pid;
+  clip->link = pair[0];
+  return true;
+}
+
+static void clip_host_send(int screen_fd, struct clip_host *clip, bool on) {
+  bool started = true;
+  if (on)
+    started = clip_host_start(clip);
+  const struct control_message message = {.type = CONTROL_CLIPBOARD,
+                                          .clipboard = on};
+  send_fd(screen_fd, &message, sizeof(message),
+          on && started && clip->link >= 0 ? clip->link : -1);
+  if (!on) {
+    if (clip->link >= 0) {
+      close(clip->link);
+      clip->link = -1;
+    }
+    if (clip->pid > 0) {
+      end_child(clip->pid);
+      clip->pid = 0;
+    }
+  }
+}
+
 /* What `zygone mouse`, `touchpad`, `rotate` and `scale` kept. */
-static void send_mouse(int screen_fd) {
+static void send_mouse(int screen_fd, struct clip_host *clip) {
   struct control_message speed = {.type = CONTROL_MOUSE},
                          pad = {.type = CONTROL_TOUCHPAD},
                          turn = {.type = CONTROL_TURN},
                          zoom = {.type = CONTROL_ZOOM},
                          button = {.type = CONTROL_BUTTON},
-                         cutout = {.type = CONTROL_CUTOUT},
-                         clipboard = {.type = CONTROL_CLIPBOARD};
+                         cutout = {.type = CONTROL_CUTOUT};
   if (kept(MOUSE, &speed.speed))
     send_fd(screen_fd, &speed, sizeof(speed), -1);
   if (kept(TOUCHPAD, &pad.touchpad))
@@ -380,8 +462,9 @@ static void send_mouse(int screen_fd) {
     send_fd(screen_fd, &button, sizeof(button), -1);
   if (kept(CUTOUT, &cutout.cutout))
     send_fd(screen_fd, &cutout, sizeof(cutout), -1);
-  if (kept(CLIPBOARD, &clipboard.clipboard))
-    send_fd(screen_fd, &clipboard, sizeof(clipboard), -1);
+  int clipboard = 0;
+  if (kept(CLIPBOARD, &clipboard))
+    clip_host_send(screen_fd, clip, clipboard != 0);
 }
 
 /* Only the one that was asked for. A tap of four fingers makes the touchscreen
@@ -451,7 +534,8 @@ static void hide(int screen_fd, struct input *input, long long *floor_until) {
 }
 
 /* As when the guest was shown first, with Android's UI still up. */
-static bool show_again(int screen_fd, struct input *input) {
+static bool show_again(int screen_fd, struct input *input,
+                       struct clip_host *clip) {
   struct control_message message = {.type = CONTROL_SHOW, .backlight = -1};
   if (input_open(input, true)) {
     message.touch_max_x = input->max_x;
@@ -459,7 +543,7 @@ static bool show_again(int screen_fd, struct input *input) {
     message.touch_pressure = input->pressure;
   }
   send_fd(screen_fd, &message, sizeof(message), input->touch);
-  send_mouse(screen_fd);
+  send_mouse(screen_fd, clip);
   if (input->watch >= 0)
     send_devices(screen_fd, input);
   rotation_hold(android_turn()); /* Android may have turned meanwhile */
@@ -812,6 +896,7 @@ static enum end visit(struct daemon *d, int first) {
   bool shown = false;  /* a window was shown: the screen ends after the last */
   bool keys = false;   /* the volume keys are the guest's */
   enum end end = END_GUEST;
+  struct clip_host clip = {.link = -1};
   bool shot_busy = false;
   bool shot_reply = false; /* the screenshot was asked for by the command */
   int shot_seq = 0;
@@ -930,7 +1015,7 @@ static enum end visit(struct daemon *d, int first) {
         fds[1].revents &&
         read(signal_fd, &info, sizeof(info)) == (ssize_t)sizeof(info);
     if (signalled && info.ssi_signo == SIGUSR1) {
-      send_mouse(pair[0]);
+      send_mouse(pair[0], &clip);
     } else if (signalled && info.ssi_signo == SIGUSR2) {
       char name[sizeof(d->request)];
       const enum request what = take_request(name, sizeof(name));
@@ -953,7 +1038,7 @@ static enum end visit(struct daemon *d, int first) {
       } else if (what == REQUEST_TAKEOVER || what == REQUEST_NONE) {
         if (hidden && (what == REQUEST_NONE || !*name)) {
           printf("showing the guest again\n");
-          keys = show_again(pair[0], &input);
+          keys = show_again(pair[0], &input, &clip);
           hidden = false;
         }
         if (what == REQUEST_NONE)
@@ -1021,8 +1106,12 @@ static enum end visit(struct daemon *d, int first) {
       continue;
     }
     if (message.type == SCREEN_SETTING) {
-      if (keep_setting(message.setting, message.value))
-        send_setting(pair[0], message.setting, message.value);
+      if (keep_setting(message.setting, message.value)) {
+        if (message.setting == CONTROL_CLIPBOARD)
+          clip_host_send(pair[0], &clip, message.value != 0);
+        else
+          send_setting(pair[0], message.setting, message.value);
+      }
       continue;
     }
     if (message.type == SCREEN_LEAVE) {
@@ -1085,7 +1174,7 @@ static enum end visit(struct daemon *d, int first) {
     backlight = show.backlight;
     if (!send_fd(pair[0], &show, sizeof(show), input.touch))
       done = true;
-    send_mouse(pair[0]);
+    send_mouse(pair[0], &clip);
     if (input.watch >= 0)
       send_devices(pair[0], &input);
     if (ours)
@@ -1109,6 +1198,7 @@ static enum end visit(struct daemon *d, int first) {
   close(pair[0]);
   if (!wait_child(pid, 20))
     end_child(pid);
+  clip_host_stop(&clip);
   give_back_refresh_rate();
   if (!ours && end != END_TAKEOVER)
     rotation_release();

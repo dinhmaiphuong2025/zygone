@@ -21,7 +21,7 @@ Commands:
   show                      Show the desktop again after Back to Android
   stop                      End the daemon, and a takeover with it
   status                    Say whether the daemon runs, and where its log is
-  screenshot                Save a PNG of the desktop to Pictures/Zygone in Android's storage
+  screenshot                Save a PNG of the desktop to DCIM/Screenshots in Android's storage
   help                      Show this help
 
 Settings:
@@ -68,7 +68,7 @@ Settings are kept, and a running zygone changes at once.
 - **After a takeover of a desktop that was already shown ends on Volume Down,** nobody can connect for 5
   seconds, so a desktop that restarts itself does not take the screen right back.
 - **Screenshots** are composed by Zygone, not SurfaceFlinger, and written under
-  `/data/media/0/Pictures/Zygone`, visible as `/sdcard/Pictures/Zygone`. Zygone's menu, keyboard and button
+  `/data/media/0/DCIM/Screenshots`, visible as `/sdcard/DCIM/Screenshots`. Zygone's menu, keyboard and button
   are not part of the PNG.
 - **Clipboard sync** is off until `clipboard on`. Only text is synced, both ways. It needs Android's clipboard
   service, so it is inactive during a takeover.
@@ -138,8 +138,8 @@ and the cursor, without asking SurfaceFlinger for a screenshot, so it also works
 menu and on-screen keyboard are not part of the PNG. The same picture can be saved from
 [Zygone's menu](INPUT.md#zygones-menu), More, Screenshot, without a shell while the desktop is shown.
 
-The file goes to `/data/media/0/Pictures/Zygone`, which Android shows as
-`/sdcard/Pictures/Zygone/zygone-YYYYMMDD-HHMMSS.png`. It prints `saved PATH` and returns 0, or a `refused:`
+The file goes to `/data/media/0/DCIM/Screenshots`, which Android shows as
+`/sdcard/DCIM/Screenshots/zygone-YYYYMMDD-HHMMSS.png`. It prints `saved PATH` and returns 0, or a `refused:`
 line and returns 1 when no desktop is shown or the file cannot be written. Without a takeover, MediaStore is
 asked to index it at once; in a takeover it is indexed when Android's UI comes back.
 
@@ -254,8 +254,8 @@ In `/data/local/zygone/guest`, seen in the container as `/run/zygone`, the recom
 | `virgl` | The socket of the VirGL server. See [GPU](GPU.md). |
 | `control` | A pipe for settings. See [From inside the guest](#from-inside-the-guest). |
 
-PNGs from `zygone screenshot` are in `/data/media/0/Pictures/Zygone`, which Android shows as
-`/sdcard/Pictures/Zygone`.
+PNGs from `zygone screenshot` are in `/data/media/0/DCIM/Screenshots`, which Android shows as
+`/sdcard/DCIM/Screenshots`.
 
 ## Exit codes
 

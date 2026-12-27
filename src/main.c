@@ -44,7 +44,7 @@ static void usage(FILE *to) {
       "  status                    Say whether the daemon runs, and where its "
       "log is\n"
       "  screenshot                Save a PNG of the desktop to "
-      "Pictures/Zygone in Android's storage\n"
+      "DCIM/Screenshots in Android's storage\n"
       "  help                      Show this help\n\n" C_BOLD
       "Settings:" C_RESET "\n"
       "  mouse PERCENT             The mouse's speed, 10 to 1000, 150 at "

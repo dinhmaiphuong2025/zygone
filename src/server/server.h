@@ -50,6 +50,7 @@ struct server *server_create(int listen_fd, struct panel *panel,
 bool server_add_client(struct server *server, int fd);
 void server_watch(struct server *server, int fd,
                   void (*readable)(int fd, void *data), void *data);
+void server_unwatch(struct server *server, int fd);
 /* Reads lines such as "rotate 90" from fd, the guest's control pipe, and hands
  * each one that is a setting to events.setting. fd stays open while it runs.
  */

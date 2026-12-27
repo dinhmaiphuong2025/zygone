@@ -266,6 +266,7 @@ void server_hide(struct server *server) {
 struct watch {
   void (*readable)(int fd, void *data);
   void *data;
+  int fd;
   struct wl_event_source *source;
   struct wl_list link;
 };
@@ -284,6 +285,7 @@ void server_watch(struct server *server, int fd,
     return;
   watch->readable = readable;
   watch->data = data;
+  watch->fd = fd;
   watch->source = wl_event_loop_add_fd(server->loop, fd,
                                        WL_EVENT_READABLE | WL_EVENT_HANGUP,
                                        watch_ready, watch);
@@ -292,6 +294,18 @@ void server_watch(struct server *server, int fd,
     return;
   }
   wl_list_insert(&server->watches, &watch->link);
+}
+
+void server_unwatch(struct server *server, int fd) {
+  struct watch *watch, *next_watch;
+  wl_list_for_each_safe(watch, next_watch, &server->watches, link) {
+    if (watch->fd != fd)
+      continue;
+    wl_event_source_remove(watch->source);
+    wl_list_remove(&watch->link);
+    free(watch);
+    return;
+  }
 }
 
 struct server *server_create(int listen_fd, struct panel *panel,

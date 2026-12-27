@@ -11,7 +11,7 @@
 #define ZG_VERSION "1.6.0"
 #define ZG_DIR "/data/local/zygone"
 /* Android's internal storage, as the root daemon sees it. */
-#define ZG_PICTURES "/data/media/0/Pictures/Zygone"
+#define ZG_PICTURES "/data/media/0/DCIM/Screenshots"
 
 /* The terminal's colours, as Droidspaces has them */
 #define C_RESET "\033[0m"
@@ -50,6 +50,7 @@ bool become(uid_t id, const gid_t *groups, size_t count);
  * class of our jar. SurfaceFlinger and servicemanager accept that user without
  * asking system_server, which may be gone. Does not return. */
 void exec_java(int fds, const char *const argv[]);
+void exec_java_shell(int fd, const char *const argv[]);
 
 /* core/payload.c */
 bool payload_unpack(void);

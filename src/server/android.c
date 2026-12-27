@@ -14,6 +14,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <poll.h>
 #include <pthread.h>
 #include <semaphore.h>
 #include <stdarg.h>
@@ -42,15 +43,14 @@ struct screen {
   JNIEnv *env;
   jclass java;
   jmethodID show, hide, power, pin, touched, brightness;
-  jmethodID clipboard_enabled, clipboard_set;
-  int clip_pipe[2];
-  pthread_mutex_t clip_lock;
-  uint8_t *clip_pending;
-  size_t clip_pending_size;
+  int clip_fd;
+  uint8_t clip_hdr[4];
+  size_t clip_hdr_used;
+  uint8_t *clip_msg;
+  size_t clip_msg_size, clip_msg_used;
   bool clipboard_on;
   long long active_at, touched_at; /* ms */
 };
-static struct screen *clip_screen;
 
 static uint32_t *lock(struct panel *panel, struct rect *damage, int *stride) {
   struct screen *screen = (struct screen *)panel;
@@ -164,72 +164,121 @@ static void active(void *data, bool touch) {
   }
 }
 
-/* The guest copied text: hand it to Java, which sets Android's clipboard. */
+static void clip_close(struct screen *screen) {
+  if (screen->clip_fd >= 0) {
+    server_unwatch(screen->server, screen->clip_fd);
+    close(screen->clip_fd);
+    screen->clip_fd = -1;
+  }
+  screen->clip_hdr_used = 0;
+  free(screen->clip_msg);
+  screen->clip_msg = NULL;
+  screen->clip_msg_size = 0;
+  screen->clip_msg_used = 0;
+}
+
+/* The helper socket is nonblocking so the event loop can drain it; a text
+ * frame is at most 256 KiB, so wait a little for room instead of dropping
+ * the guest's copy. */
+static bool clip_write_all(int fd, const uint8_t *bytes, size_t size) {
+  size_t sent = 0;
+  while (sent < size) {
+    const ssize_t n = send(fd, bytes + sent, size - sent, MSG_NOSIGNAL);
+    if (n > 0) {
+      sent += (size_t)n;
+      continue;
+    }
+    if (n < 0 && errno == EINTR)
+      continue;
+    if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+      struct pollfd out = {.fd = fd, .events = POLLOUT};
+      if (poll(&out, 1, 1000) > 0)
+        continue;
+    }
+    return false;
+  }
+  return true;
+}
+
+/* The guest copied text: send it to the helper, which sets Android's
+ * clipboard. */
 static void clipboard_to_host(void *data, const uint8_t *bytes, size_t size) {
   struct screen *screen = data;
-  JNIEnv *env = screen->env;
-  if (!bytes || !size || size > INT32_MAX || !screen->clipboard_set)
+  if (!screen->clipboard_on || screen->clip_fd < 0 || !bytes || !size ||
+      size > ZG_CLIP_MAX)
     return;
-  jbyteArray array = (*env)->NewByteArray(env, (jsize)size);
-  if (!array) {
-    if ((*env)->ExceptionCheck(env))
-      (*env)->ExceptionClear(env);
-    return;
-  }
-  (*env)->SetByteArrayRegion(env, array, 0, (jsize)size, (const jbyte *)bytes);
-  (*env)->CallStaticVoidMethod(env, screen->java, screen->clipboard_set, array);
-  (*env)->DeleteLocalRef(env, array);
-  if ((*env)->ExceptionCheck(env)) {
-    (*env)->ExceptionDescribe(env);
-    (*env)->ExceptionClear(env);
-  }
+  const uint8_t header[4] = {(uint8_t)(size >> 24), (uint8_t)(size >> 16),
+                             (uint8_t)(size >> 8), (uint8_t)size};
+  if (!clip_write_all(screen->clip_fd, header, sizeof(header)) ||
+      !clip_write_all(screen->clip_fd, bytes, size))
+    server_log("clipboard: the helper did not take the copied text");
 }
 
-/* Android copied text, from Java's worker thread: keep the newest bytes and
- * wake the Wayland loop; the callback itself must not touch the server. */
-JNIEXPORT void JNICALL Java_zygone_Clipboard_fromAndroid(JNIEnv *env,
-                                                         jclass cls,
-                                                         jbyteArray data) {
-  (void)cls;
-  if (!data)
-    return;
-  const jsize size = (*env)->GetArrayLength(env, data);
-  if (size <= 0 || (size_t)size > ZG_CLIP_MAX)
-    return;
-  struct screen *screen = clip_screen;
-  if (!screen)
-    return;
-  uint8_t *bytes = malloc((size_t)size);
-  if (!bytes)
-    return;
-  (*env)->GetByteArrayRegion(env, data, 0, size, (jbyte *)bytes);
-  pthread_mutex_lock(&screen->clip_lock);
-  free(screen->clip_pending);
-  screen->clip_pending = bytes;
-  screen->clip_pending_size = (size_t)size;
-  const int write_fd = screen->clip_pipe[1];
-  pthread_mutex_unlock(&screen->clip_lock);
-  if (write_fd >= 0) {
-    const char one = 1;
-    const ssize_t n = write(write_fd, &one, 1);
-    (void)n;
-  }
-}
-
-static void clipboard_ready(int fd, void *data) {
+/* Android copied text, from the helper: four length bytes, then UTF-8. */
+static void clipboard_readable(int fd, void *data) {
   struct screen *screen = data;
-  char drain[64];
-  while (read(fd, drain, sizeof(drain)) > 0) {
-  }
-  pthread_mutex_lock(&screen->clip_lock);
-  uint8_t *bytes = screen->clip_pending;
-  const size_t size = screen->clip_pending_size;
-  screen->clip_pending = NULL;
-  screen->clip_pending_size = 0;
-  pthread_mutex_unlock(&screen->clip_lock);
-  if (bytes) {
-    server_clipboard_from_host(screen->server, bytes, size);
-    free(bytes);
+  for (;;) {
+    if (screen->clip_hdr_used < sizeof(screen->clip_hdr)) {
+      const ssize_t n = read(fd, screen->clip_hdr + screen->clip_hdr_used,
+                             sizeof(screen->clip_hdr) - screen->clip_hdr_used);
+      if (n > 0) {
+        screen->clip_hdr_used += (size_t)n;
+        if (screen->clip_hdr_used < sizeof(screen->clip_hdr))
+          continue;
+        const size_t length = ((size_t)screen->clip_hdr[0] << 24) |
+                              ((size_t)screen->clip_hdr[1] << 16) |
+                              ((size_t)screen->clip_hdr[2] << 8) |
+                              screen->clip_hdr[3];
+        if (!length || length > ZG_CLIP_MAX) {
+          server_log("clipboard: the helper sent a bad frame");
+          clip_close(screen);
+          return;
+        }
+        screen->clip_msg = malloc(length);
+        if (!screen->clip_msg) {
+          clip_close(screen);
+          return;
+        }
+        screen->clip_msg_size = length;
+        screen->clip_msg_used = 0;
+      } else if (n == 0) {
+        clip_close(screen);
+        return;
+      } else if (errno == EINTR) {
+        continue;
+      } else if (errno != EAGAIN && errno != EWOULDBLOCK) {
+        clip_close(screen);
+        return;
+      } else {
+        return;
+      }
+    }
+    const ssize_t n = read(fd, screen->clip_msg + screen->clip_msg_used,
+                           screen->clip_msg_size - screen->clip_msg_used);
+    if (n > 0) {
+      screen->clip_msg_used += (size_t)n;
+      if (screen->clip_msg_used < screen->clip_msg_size)
+        continue;
+      server_clipboard_from_host(screen->server, screen->clip_msg,
+                                 screen->clip_msg_size);
+      free(screen->clip_msg);
+      screen->clip_msg = NULL;
+      screen->clip_msg_size = 0;
+      screen->clip_msg_used = 0;
+      screen->clip_hdr_used = 0;
+      continue;
+    }
+    if (n == 0) {
+      clip_close(screen);
+      return;
+    }
+    if (errno == EINTR)
+      continue;
+    if (errno != EAGAIN && errno != EWOULDBLOCK) {
+      clip_close(screen);
+      return;
+    }
+    return;
   }
 }
 
@@ -342,22 +391,28 @@ static bool obey(int control_fd, struct screen *screen) {
                                          .value = ok});
     break;
   }
-  case CONTROL_CLIPBOARD:
-    if ((message.clipboard != 0) != screen->clipboard_on) {
-      screen->clipboard_on = message.clipboard != 0;
-      server_clipboard(screen->server, screen->clipboard_on);
-      const bool read_now =
-          screen->clipboard_on && !server_clipboard_guest_text(screen->server);
-      (*screen->env)
-          ->CallStaticVoidMethod(
-              screen->env, screen->java, screen->clipboard_enabled,
-              (jboolean)screen->clipboard_on, (jboolean)read_now);
-      if ((*screen->env)->ExceptionCheck(screen->env)) {
-        (*screen->env)->ExceptionDescribe(screen->env);
-        (*screen->env)->ExceptionClear(screen->env);
-      }
+  case CONTROL_CLIPBOARD: {
+    const bool on = message.clipboard != 0;
+    if (on != screen->clipboard_on) {
+      screen->clipboard_on = on;
+      server_clipboard(screen->server, on);
+    }
+    if (!on) {
+      if (fd >= 0)
+        close(fd);
+      clip_close(screen);
+    } else if (fd >= 0) {
+      clip_close(screen);
+      const int flags = fcntl(fd, F_GETFL);
+      if (flags >= 0)
+        fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+      screen->clip_fd = fd;
+      server_watch(screen->server, fd, clipboard_readable, screen);
+    } else {
+      server_log("clipboard: no helper connection");
     }
     break;
+  }
   case CONTROL_EMPTY:
     server_empty_ms(screen->server, message.empty_ms);
     break;
@@ -453,20 +508,13 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
       .pin = (*env)->GetStaticMethodID(env, java, "pin", "(I)V"),
       .touched = (*env)->GetStaticMethodID(env, java, "touched", "()V"),
       .brightness = (*env)->GetStaticMethodID(env, java, "brightness", "(I)I"),
-      .clipboard_enabled =
-          (*env)->GetStaticMethodID(env, java, "clipboardEnabled", "(ZZ)V"),
-      .clipboard_set =
-          (*env)->GetStaticMethodID(env, java, "setClipboard", "([B)V"),
-      .clip_pipe = {-1, -1},
+      .clip_fd = -1,
   };
   panel_camera(&screen.panel, cutout != 0 || top <= 0);
   if (!screen.window || !screen.show || !screen.hide || !screen.power ||
       !screen.pin || !screen.touched || !screen.brightness ||
-      !screen.clipboard_enabled || !screen.clipboard_set ||
       ANativeWindow_setBuffersGeometry(screen.window, width, height,
                                        WINDOW_FORMAT_RGBA_8888) != 0)
-    return JNI_FALSE;
-  if (pthread_mutex_init(&screen.clip_lock, NULL) != 0)
     return JNI_FALSE;
   if (!vsync_init(&screen.panel)) {
     LOGE("Android does not say when the panel refreshes");
@@ -488,31 +536,14 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
                                             .empty_ms = empty_ms});
   if (!screen.server)
     return JNI_FALSE;
-  if (pipe2(screen.clip_pipe, O_CLOEXEC | O_NONBLOCK) == 0) {
-    clip_screen = &screen;
-    server_watch(screen.server, screen.clip_pipe[0], clipboard_ready, &screen);
-  }
   server_watch(screen.server, control_fd, control, &screen);
   server_settings(screen.server, settings_fd);
   if (!speaker_start(speaker_fd))
     LOGE("no sound: no thread for it");
   server_run(screen.server);
-  if (clip_screen == &screen)
-    clip_screen = NULL;
-  (*env)->CallStaticVoidMethod(env, java, screen.clipboard_enabled, JNI_FALSE,
-                               JNI_FALSE);
-  if ((*env)->ExceptionCheck(env)) {
-    (*env)->ExceptionDescribe(env);
-    (*env)->ExceptionClear(env);
-  }
+  clip_close(&screen);
   call(&screen, screen.pin, 0); /* Android's media volume as it was */
   server_destroy(screen.server);
-  if (screen.clip_pipe[0] >= 0)
-    close(screen.clip_pipe[0]);
-  if (screen.clip_pipe[1] >= 0)
-    close(screen.clip_pipe[1]);
-  free(screen.clip_pending);
-  pthread_mutex_destroy(&screen.clip_lock);
   ANativeWindow_release(screen.window);
   return JNI_TRUE;
 }
