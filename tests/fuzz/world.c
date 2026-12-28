@@ -300,6 +300,9 @@ void world_ask(int what, int value) {
     if (value % 90 == 0 && value >= 0 && value < 360 && value != panel->turn)
       view(value, panel->zoom);
     break;
+  case CONTROL_TURNS:
+    server_turns(server, value);
+    break;
   case CONTROL_ZOOM:
     if (value >= ZOOM_LEAST && value <= ZOOM_MOST && value != panel->zoom)
       view(panel->turn, value);

@@ -265,8 +265,8 @@ panel, `AChoreographer`'s.
 A takeover that began during a visit and ends on Volume Down is followed by 5 seconds in which nobody can
 connect, so a desktop that restarts itself does not take the panel right back.
 
-Settings take one of two ways in. `zygone mouse`, `touchpad`, `rotate` and `scale` write their number into a
-file in `/data/local/zygone` and send the running `zygone` `SIGUSR1`. A line in the guest's
+Settings take one of two ways in. `zygone mouse`, `touchpad`, `rotate`, `orientations` and `scale` write their
+number into a file in `/data/local/zygone` and send the running `zygone` `SIGUSR1`. A line in the guest's
 `/run/zygone/control`, which is `/data/local/zygone/guest/control` on the phone, is read by the server
 (`settings.c`), which drops whatever is not exactly a setting and sends `SCREEN_SETTING`, only the last of each
 kind in 50 ms, so that a flood cannot keep `zygone` writing. `zygone` checks the range again and writes the same file. After a command it sends

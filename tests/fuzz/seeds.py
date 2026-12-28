@@ -212,7 +212,7 @@ seeds = {
     "brightness": world(7, panel=16) + START + finger(0, DOWN, 252, 170)
     + finger(0, UP, 252, 170) + finger(0, DOWN, 215, 146)
     + finger(0, UP, 215, 146) + finger(0, DOWN, 100, 185)
-    + finger(0, MOVE, 100, 130) + finger(0, UP, 100, 130) + b"".join(
+    + finger(0, MOVE, 100, 80) + finger(0, UP, 100, 80) + b"".join(
         finger(0, DOWN, x, y) + finger(0, UP, x, y)
         for x in (150, 160, 220) for y in (165, 172, 180, 186)),
     "no memory": world() + START + b"".join(

@@ -65,6 +65,8 @@ static inline double menu_tab_x(int tab) { return 12 + tab * 63; }
 #define MENU_ROW_H 48
 #define MENU_DIMMER_X 194
 #define MENU_BRIGHTER_X 282
+/* The middles of the four orientations' keys, each taking 44 by 48. */
+#define MENU_TURN_X(i) (144 + 44 * (i))
 #define MENU_BRIGHTNESS_LEAST 10 /* the menu never blacks the panel out */
 /* The rows, in their order: menu_rows() has those that are there. */
 enum menu_row {
@@ -72,6 +74,7 @@ enum menu_row {
   MENU_SCREEN, /* to the monitor, or back to the phone */
   MENU_KEYBOARD,
   MENU_CAMERA,
+  MENU_TURNS, /* the orientations */
   MENU_BRIGHTNESS,
   MENU_ROWS
 };

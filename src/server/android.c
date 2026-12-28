@@ -265,6 +265,9 @@ static bool obey(int control_fd, struct screen *screen) {
       server_resized(screen->server);
     }
     break;
+  case CONTROL_TURNS:
+    server_turns(screen->server, message.barred);
+    break;
   case CONTROL_ZOOM:
     if (message.zoom >= ZOOM_LEAST && message.zoom <= ZOOM_MOST &&
         message.zoom != screen->panel.zoom) {

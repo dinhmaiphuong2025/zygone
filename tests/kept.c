@@ -81,6 +81,10 @@ static void setting(void *data, int kind, int value) {
     server.menu.brightness = value;
   else if (kind == CONTROL_CUTOUT)
     server.panel->top = value ? 0 : server.panel->camera;
+  else if (kind == CONTROL_TURNS)
+    server_turns(&server, value);
+  else if (kind == CONTROL_TURN)
+    server.panel->turn = value;
   menu_draw(&server);
 }
 
@@ -192,8 +196,79 @@ static bool touches(int width, int height, int steps) {
   return ok;
 }
 
+/* A tap on the card, at x, y in u from its corner. */
+static void tap(int tab, double x, double y) {
+  const double u = menu_u(server.panel->width, server.panel->height);
+  double bx, by, cx, cy;
+  server.menu.open = true;
+  server.menu.tab = tab;
+  server.menu.scroll = MENU_ROW_H; /* the second to the fourth row show */
+  menu_button_at(server.panel->width, server.panel->height, 0, 0, 0, &bx, &by);
+  menu_card_at(server.panel->width, server.panel->height, bx, by, &cx, &cy);
+  menu_wants(&server, cx + x * u, cy + y * u);
+  menu_finger(&server, false, cx + x * u, cy + y * u);
+  while (waiting) {
+    waiting--;
+    idles[waiting].call(idles[waiting].data);
+  }
+}
+static bool turned(const char *what, int turn, int barred) {
+  if (server.panel->turn == turn && server.menu.barred == barred)
+    return true;
+  printf("%s: at %d with %d left out, not %d with %d\n", what,
+         server.panel->turn, server.menu.barred, turn, barred);
+  return false;
+}
+
+/* The arrows pass the orientations that are off, and the last one stays on. */
+static bool orientations(void) {
+  struct panel panel = {.width = 720,
+                        .height = 1600,
+                        .zoom = 100,
+                        .density = 100,
+                        .turn = 90,
+                        .menu = menu,
+                        .keyboard = keyboard,
+                        .button = button};
+  server = (struct server){.panel = &panel, .shown = true};
+  server.menu.placed = server.menu.left = true;
+  server.events.setting = setting;
+  const double row = MENU_LIST_Y + 2.5 * MENU_ROW_H,
+               right = MENU_STAGE_X + MENU_KEY_RIGHT,
+               left = MENU_STAGE_X + MENU_KEY_LEFT,
+               key = MENU_STAGE_Y + MENU_KEY_Y;
+#define SWITCH(i) tap(MENU_MORE, MENU_LIST_X + MENU_TURN_X(i), row)
+  SWITCH(0);
+  SWITCH(2);
+  bool ok = turned("0 and 180 off", 90, 5);
+  tap(MENU_ROTATE, right, key);
+  ok = turned("right, past 180", 270, 5) && ok;
+  tap(MENU_ROTATE, right, key);
+  ok = turned("right, past 0", 90, 5) && ok;
+  tap(MENU_ROTATE, left, key);
+  ok = turned("left, past 0", 270, 5) && ok;
+  SWITCH(3); /* the one shown: it stays until the next turn */
+  ok = turned("270 off", 270, 13) && ok;
+  SWITCH(1);
+  ok = turned("90 is the last one", 270, 13) && ok;
+  tap(MENU_ROTATE, left, key);
+  ok = turned("to the only one", 90, 13) && ok;
+  tap(MENU_ROTATE, left, key);
+  ok = turned("nowhere else to go", 90, 13) && ok;
+  SWITCH(0);
+  ok = turned("0 on again", 90, 12) && ok;
+#undef SWITCH
+  menu_destroy(&server);
+  free(card.pixels);
+  free(keys.pixels);
+  card = keys = (struct canvas){0};
+  return ok;
+}
+
 int main(void) {
   srand(1);
   /* The second has rows of More that are no whole number of pixels. */
-  return touches(720, 1600, 500) && touches(720, 1520, 500) ? 0 : 1;
+  return orientations() && touches(720, 1600, 500) && touches(720, 1520, 500)
+             ? 0
+             : 1;
 }

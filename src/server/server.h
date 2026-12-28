@@ -67,6 +67,8 @@ void server_brightness(struct server *server, int percent);
  * menu offers the way to the other screen, and on a monitor nothing that is the
  * phone's. */
 void server_monitor(struct server *server, bool plugged, bool on);
+/* The orientations that the menu's arrows leave out, as in CONTROL_TURNS. */
+void server_turns(struct server *server, int barred);
 /* The panel's size or turn changed: windows and outputs are told. */
 void server_resized(struct server *server);
 /* fd gives struct input_event from a multi-touch screen whose axes end at max_x

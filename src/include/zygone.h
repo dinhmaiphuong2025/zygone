@@ -200,6 +200,8 @@ int session_mouse(int percent);  /* keeps it, and tells the running one */
 int session_touchpad(bool on);   /* the same */
 int session_rotate(int degrees); /* the same: 0, 90, 180 or 270 */
 int session_scale(int percent);  /* the same */
+/* The same: a bit for each one left out, as in CONTROL_TURNS. */
+int session_orientations(int barred);
 
 /* cli/check.c */
 int check(void);

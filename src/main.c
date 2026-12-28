@@ -56,6 +56,9 @@ static void usage(FILE *to) {
       "sees "
       "a screen\n"
       "                            of that shape\n"
+      "  orientations LIST         Those that the menu's arrows turn to, all "
+      "at first:\n"
+      "                            90,270 leaves out 0 and 180\n"
       "  scale PERCENT             Show the picture larger, 50 to 300, 100 at "
       "first. Below\n"
       "                            100, smaller and sharper\n\n" C_BOLD
@@ -72,6 +75,25 @@ static void usage(FILE *to) {
       "takeover;\nwithout one, Android shows again and the desktop waits for "
       "'zygone show'.\nSettings are kept, and a running zygone changes at "
       "once.\n");
+}
+
+/* "90,270" as the bits of the others, or -1 when it is not such a list. */
+static int left_out(const char *list) {
+  static const char *const names[] = {"0", "90", "180", "270"};
+  int barred = TURNS_ALL;
+  for (;; list++) {
+    const size_t length = strcspn(list, ",");
+    int i = 0;
+    while (i < 4 &&
+           (strlen(names[i]) != length || strncmp(list, names[i], length)))
+      i++;
+    if (i == 4)
+      return -1;
+    barred &= ~(1 << i);
+    list += length;
+    if (!*list)
+      return barred;
+  }
 }
 
 int main(int argc, char **argv) {
@@ -94,8 +116,9 @@ int main(int argc, char **argv) {
   unsetenv("LD_LIBRARY_PATH");
   static const char optstring[] = "n:fh";
   static const char *const commands[] = {
-      "check", "daemon", "takeover", "clawd",  "show",  "stop", "status",
-      "help",  "mouse",  "touchpad", "rotate", "scale", NULL};
+      "check",  "daemon",       "takeover", "clawd", "show",
+      "stop",   "status",       "help",     "mouse", "touchpad",
+      "rotate", "orientations", "scale",    NULL};
   int option;
   opterr = 0; /* the mistakes are told below, as Droidspaces tells them */
   while ((option = getopt_long(argc, argv, optstring, options, NULL)) != -1) {
@@ -122,9 +145,10 @@ int main(int argc, char **argv) {
              mouse = !strcmp(command, "mouse"),
              touchpad = !strcmp(command, "touchpad"),
              rotate = !strcmp(command, "rotate"),
+             orientations = !strcmp(command, "orientations"),
              scale = !strcmp(command, "scale"), show = !strcmp(command, "show");
-  if (optind < argc ||
-      (extra && !clawd && !mouse && !touchpad && !rotate && !scale && !show)) {
+  if (optind < argc || (extra && !clawd && !mouse && !touchpad && !rotate &&
+                        !orientations && !scale && !show)) {
     cli_error("Too many arguments for '%s'. Run 'zygone help' for usage.",
               command);
     return 2;
@@ -155,6 +179,12 @@ int main(int argc, char **argv) {
   if (rotate && !(extra && (!strcmp(extra, "0") || !strcmp(extra, "90") ||
                             !strcmp(extra, "180") || !strcmp(extra, "270")))) {
     cli_error("rotate needs 0, 90, 180 or 270");
+    return 2;
+  }
+  const int barred = orientations && extra ? left_out(extra) : -1;
+  if (orientations && barred < 0) {
+    cli_error("orientations needs one or more of 0, 90, 180 and 270, as in "
+              "90,270");
     return 2;
   }
   if (scale &&
@@ -199,6 +229,8 @@ int main(int argc, char **argv) {
     return session_touchpad(!strcmp(extra, "on"));
   if (rotate)
     return session_rotate(atoi(extra));
+  if (orientations)
+    return session_orientations(barred);
   if (scale)
     return session_scale(atoi(extra));
   if (!strcmp(command, "daemon"))

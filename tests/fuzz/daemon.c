@@ -142,6 +142,7 @@ static void screen_hears(void) {
          (m.zoom >= ZOOM_LEAST && m.zoom <= ZOOM_MOST));
     MUST(m.type != CONTROL_TURN ||
          (m.turn >= 0 && m.turn < 360 && m.turn % 90 == 0));
+    MUST(m.type != CONTROL_TURNS || (m.barred >= 0 && m.barred < TURNS_ALL));
     MUST(m.type != CONTROL_BUTTON || (m.button >= 0 && m.button < 2000));
     close(fd);
   }
@@ -493,9 +494,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   unlink("zygone/s");
   for (int i = 0; i < 2; i++) { /* the monitor's, and then the phone's */
     monitor_take(!i);
-    const char *const kept_ones[] = {MOUSE,  TOUCHPAD, TURN,    ZOOM,
-                                     BUTTON, CUTOUT,   REQUEST, ROTATION};
-    for (int j = 0; j < 8; j++)
+    const char *const kept_ones[] = {MOUSE,  TOUCHPAD, TURN,     ZOOM, BUTTON,
+                                     CUTOUT, REQUEST,  ROTATION, TURNS};
+    for (int j = 0; j < 9; j++)
       unlink(kept_ones[j]);
   }
   keep_monitor(MONITOR, kind & 8 ? 7 : 0);

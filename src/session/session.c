@@ -35,6 +35,7 @@
  * its own, as what suits a phone in the hand does not suit it. */
 #define TURN (on_monitor() ? ZG_DIR "/turn-monitor" : ZG_DIR "/turn")
 #define ZOOM (on_monitor() ? ZG_DIR "/zoom-monitor" : ZG_DIR "/zoom")
+#define TURNS ZG_DIR "/turns"     /* those the arrows leave out, as bits */
 #define MONITOR ZG_DIR "/monitor" /* the one the guest was moved to last */
 #define BUTTON ZG_DIR "/button"   /* where the menu's button was put */
 #define CUTOUT ZG_DIR "/cutout"   /* 1: the picture goes under the camera */
@@ -122,6 +123,7 @@ static bool keep_setting(int kind, int value) {
       : kind == CONTROL_TOUCHPAD && (value == 0 || value == 1) ? TOUCHPAD
       : kind == CONTROL_TURN && value >= 0 && value < 360 && value % 90 == 0
           ? TURN
+      : kind == CONTROL_TURNS && value >= 0 && value < TURNS_ALL ? TURNS
       : kind == CONTROL_ZOOM && value >= ZOOM_LEAST && value <= ZOOM_MOST ? ZOOM
       : kind == CONTROL_BUTTON && value >= 0 && value < 2000 ? BUTTON
       : kind == CONTROL_CUTOUT && (value == 0 || value == 1) ? CUTOUT
@@ -199,11 +201,13 @@ static void power(int screen_fd, bool on, int backlight) {
   send_fd(screen_fd, &message, sizeof(message), -1);
 }
 
-/* What `zygone mouse`, `touchpad`, `rotate` and `scale` kept. */
+/* What `zygone mouse`, `touchpad`, `rotate`, `orientations` and `scale` kept.
+ */
 static void send_mouse(int screen_fd) {
   struct control_message speed = {.type = CONTROL_MOUSE},
                          pad = {.type = CONTROL_TOUCHPAD},
                          turn = {.type = CONTROL_TURN},
+                         turns = {.type = CONTROL_TURNS},
                          zoom = {.type = CONTROL_ZOOM},
                          button = {.type = CONTROL_BUTTON},
                          cutout = {.type = CONTROL_CUTOUT};
@@ -213,6 +217,8 @@ static void send_mouse(int screen_fd) {
     send_fd(screen_fd, &pad, sizeof(pad), -1);
   if (kept(TURN, &turn.turn))
     send_fd(screen_fd, &turn, sizeof(turn), -1);
+  if (kept(TURNS, &turns.barred))
+    send_fd(screen_fd, &turns, sizeof(turns), -1);
   if (kept(ZOOM, &zoom.zoom))
     send_fd(screen_fd, &zoom, sizeof(zoom), -1);
   if (kept(BUTTON, &button.button))
@@ -228,6 +234,7 @@ static void send_setting(int screen_fd, int kind, int value) {
                                           .speed = value,
                                           .touchpad = value,
                                           .turn = value,
+                                          .barred = value,
                                           .zoom = value,
                                           .button = value,
                                           .cutout = value};
@@ -1476,6 +1483,18 @@ int session_rotate(int degrees) {
   const pid_t pid = keep(TURN, degrees);
   if (pid >= 0)
     printf("rotate: %d%s\n", degrees, pid ? "" : ", from the next start on");
+  return pid < 0;
+}
+
+int session_orientations(int barred) {
+  const pid_t pid = keep(TURNS, barred);
+  if (pid >= 0) {
+    printf("orientations:");
+    for (int i = 0; i < 4; i++)
+      if (!(barred >> i & 1))
+        printf(" %d", i * 90);
+    printf("%s\n", pid ? "" : ", from the next start on");
+  }
   return pid < 0;
 }
 

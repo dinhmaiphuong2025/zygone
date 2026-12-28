@@ -42,7 +42,9 @@ enum target {
   BRIGHTER,
   CUTOUT,
   KEYBOARD_ROW,
-  SCROLL, /* a finger that went down on the list and moved: it scrolls */
+  TURNS, /* + 0 to 3, for 0, 90, 180 and 270 */
+  /* A finger that went down on the list and moved: it scrolls. */
+  SCROLL = TURNS + 4,
 };
 
 /* What a finger on the handle is doing. */
@@ -70,6 +72,7 @@ enum glyph {
   NOTCH,    /* a phone with its camera's notch */
   KEYBOARD, /* a keyboard's outline, its keys and space */
   MONITOR,  /* one on its foot */
+  LYING,    /* a phone on its side */
 };
 
 /* A glyph drawn on a 24 by 24 grid, the box's top left at x, y. ground is the
@@ -183,6 +186,10 @@ static void glyph(const struct canvas *c, enum glyph which, double x, double y,
     OUTLINE(2, 4, 22, 17, 2.5, 1.75);
     LINE(12, 17, 12, 21, 1.75);
     LINE(8, 21, 16, 21, 1.75);
+    break;
+  case LYING:
+    OUTLINE(2, 7, 22, 17, 2.5, 1.75);
+    LINE(18.5, 10.5, 18.5, 13.5, 1.5);
     break;
   }
 #undef LINE
@@ -329,6 +336,17 @@ static int dimmer(int percent) {
   return next < MENU_BRIGHTNESS_LEAST ? MENU_BRIGHTNESS_LEAST : next;
 }
 
+/* The turn one arrow's step from now, past those left out: now itself when
+ * there is no other. A monitor stands on its foot, so there it is all four. */
+static int next_turn(const struct server *server, int step) {
+  const int barred = server->menu.on ? 0 : server->menu.barred;
+  int turn = server->panel->turn;
+  do
+    turn = (turn + step) % 360;
+  while (turn != server->panel->turn && barred >> turn / 90 & 1);
+  return turn;
+}
+
 /* A row of More's with a switch, its top at t: on or off, or greyed out when
  * the phone cannot do it. A finger on the row shows on all of it. */
 static void switch_row(const struct canvas *c, double u, double t, bool pressed,
@@ -387,9 +405,10 @@ static double tab_x(const struct server *server, int tab) {
 static int menu_rows(const struct server *server, int rows[MENU_ROWS]) {
   int count = 0;
   for (int row = 0; row < MENU_ROWS; row++)
-    if (row == MENU_SCREEN                             ? server->menu.plugged
-        : row == MENU_CAMERA || row == MENU_BRIGHTNESS ? !server->menu.on
-                                                       : true)
+    if (row == MENU_SCREEN ? server->menu.plugged
+        : row == MENU_CAMERA || row == MENU_TURNS || row == MENU_BRIGHTNESS
+            ? !server->menu.on
+            : true)
       rows[count++] = row;
   return count;
 }
@@ -420,6 +439,23 @@ static void more_row(const struct canvas *c, const struct server *server,
     switch_row(c, u, t, target == CUTOUT, NOTCH,
                camera ? "Use the camera area" : "No camera cutout", camera,
                under_camera(panel));
+  } else if (row == MENU_TURNS) {
+    glyph(c, LYING, 12 * u, (t + 14) * u, 20 * u, draw_colour(LABEL, 1), sheet);
+    text_from(c, u, 44, t + 24, 14, 76, draw_colour(INK, 1), "Orientation");
+    for (int i = 0; i < 4; i++) {
+      const bool on = !(server->menu.barred >> i & 1),
+                 pressed = target == TURNS + i;
+      char name[8];
+      snprintf(name, sizeof(name), "%d\xb0", i * 90);
+      draw_round_rect(c, (MENU_TURN_X(i) - 20) * u, (t + 10) * u, 40 * u,
+                      28 * u, 14 * u,
+                      draw_colour(pressed ? 0x8c8c8cu
+                                  : on    ? INK
+                                          : KEY,
+                                  1));
+      draw_text(c, MENU_TURN_X(i) * u, (t + 24) * u, 12 * u, 36 * u,
+                draw_colour(pressed || on ? 0 : LABEL, 1), name);
+    }
   } else {
     const int percent = server->menu.brightness;
     char value[16];
@@ -457,6 +493,7 @@ static void row_again(const struct server *server, double u, int target,
                     : target == MOVE                         ? MENU_SCREEN
                     : target == KEYBOARD_ROW                 ? MENU_KEYBOARD
                     : target == CUTOUT                       ? MENU_CAMERA
+                    : target >= TURNS && target < SCROLL     ? MENU_TURNS
                     : target == DIMMER || target == BRIGHTER ? MENU_BRIGHTNESS
                                                              : -1;
   int rows[MENU_ROWS], row = 0;
@@ -537,8 +574,9 @@ static bool more_again(struct server *server, double u, int w, int h,
   if (!card->pixels || card->width != w || card->height != h ||
       was->tab != now->tab || was->osk != now->osk ||
       was->camera != now->camera || was->under != now->under ||
-      was->brightness != now->brightness || was->plugged != now->plugged ||
-      was->on != now->on || !canvas_size(&server->menu.frame, w, h))
+      was->brightness != now->brightness || was->barred != now->barred ||
+      was->plugged != now->plugged || was->on != now->on ||
+      !canvas_size(&server->menu.frame, w, h))
     return false;
   if (was->row != now->row) {
     row_again(server, u, was->row, now->row);
@@ -563,6 +601,7 @@ static void draw_card(struct server *server) {
                             .camera = has_camera(panel),
                             .under = under_camera(panel),
                             .brightness = server->menu.brightness,
+                            .barred = server->menu.barred,
                             .plugged = server->menu.plugged,
                             .on = server->menu.on};
   if (tab == MENU_MORE && more_again(server, u, w, h, &more))
@@ -599,7 +638,8 @@ static void draw_card(struct server *server) {
   char value[32];
   if (tab == MENU_ROTATE) {
     snprintf(value, sizeof(value), "%d\xb0", panel->turn);
-    keys_stage(&c, u, target, TURN_LEFT, TURN_RIGHT, false, false, "Rotate",
+    const bool still = next_turn(server, 90) == panel->turn;
+    keys_stage(&c, u, target, TURN_LEFT, TURN_RIGHT, still, still, "Rotate",
                value);
   } else if (tab == MENU_ZOOM) {
     snprintf(value, sizeof(value), "%d%%", panel->zoom);
@@ -764,6 +804,14 @@ void server_monitor(struct server *server, bool plugged, bool on) {
     menu_draw(server);
 }
 
+void server_turns(struct server *server, int barred) {
+  if (barred < 0 || barred >= TURNS_ALL)
+    return;
+  server->menu.barred = barred;
+  if (server->menu.open)
+    menu_draw(server);
+}
+
 void server_menu_place(struct server *server, int place) {
   if (place < 0 || place >= 2000)
     return;
@@ -822,6 +870,11 @@ static int card_target(const struct server *server, double x, double y) {
       return KEYBOARD_ROW;
     if (row == MENU_CAMERA && has_camera(server->panel))
       return CUTOUT;
+    if (row == MENU_TURNS) /* the last one that is on stays on */
+      for (int i = 0; i < 4; i++)
+        if (fabs(x - MENU_TURN_X(i)) <= 22 &&
+            (server->menu.barred ^ 1 << i) != TURNS_ALL)
+          return TURNS + i;
     if (row == MENU_BRIGHTNESS && fabs(x - MENU_DIMMER_X) <= 22 &&
         percent > MENU_BRIGHTNESS_LEAST)
       return DIMMER;
@@ -910,12 +963,15 @@ static void act(void *data) {
     menu_draw(server);
   } else if (action == CUTOUT) {
     ask(server, CONTROL_CUTOUT, !under_camera(panel));
+  } else if (action >= TURNS && action < SCROLL) {
+    ask(server, CONTROL_TURNS, server->menu.barred ^ 1 << (action - TURNS));
   } else if (action == TOUCHSCREEN || action == TOUCHPAD) {
     if (server->pad.on != (action == TOUCHPAD))
       ask(server, CONTROL_TOUCHPAD, action == TOUCHPAD);
   } else if (tab == MENU_ROTATE) {
-    ask(server, CONTROL_TURN,
-        (panel->turn + (action == LEFT ? 270 : 90)) % 360);
+    const int turn = next_turn(server, action == LEFT ? 270 : 90);
+    if (turn != panel->turn)
+      ask(server, CONTROL_TURN, turn);
   } else if (tab == MENU_ZOOM) {
     const int zoom = panel->zoom + (action == LEFT ? -25 : 25);
     if (zoom >= ZOOM_LEAST && zoom <= ZOOM_MOST)
@@ -1070,6 +1126,7 @@ void menu_finger(struct server *server, bool down, double x, double y) {
   /* A choice stays pressed until zygone's answer draws it made: drawn plain
    * in between, it flashed off first. */
   const bool choice = target == CUTOUT || target == KEYBOARD_ROW ||
+                      (target >= TURNS && target < SCROLL) ||
                       ((target == TOUCHSCREEN || target == TOUCHPAD) &&
                        server->pad.on != (target == TOUCHPAD));
   if (!choice || target != lifted)

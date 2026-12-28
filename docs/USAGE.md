@@ -30,6 +30,8 @@ Settings:
                             fingers
   rotate 0|90|180|270       Turn the picture clockwise. The desktop sees a screen
                             of that shape
+  orientations LIST         Those that the menu's arrows turn to, all at first:
+                            90,270 leaves out 0 and 180
   scale PERCENT             Show the picture larger, 50 to 300, 100 at first. Below
                             100, smaller and sharper
 
@@ -139,6 +141,13 @@ the turned shape: 2340x1080 instead of 1080x2340, for example. Touch turns with 
 is held while a desktop is shown, and given back after. Leave the desktop's own rotation setting alone; see
 [Plasma](desktops/plasma/README.md#inside-plasma).
 
+## orientations
+
+`/data/local/zygone/bin/zygone orientations 90,270` keeps the arrows on the menu's Rotate tab to those two, for a
+tablet that is never held upright, for example. `0,90,180,270` allows all four again. The menu has the same as
+Orientation in [More](INPUT.md#zygones-menu). It does not turn the picture: `rotate 90` once makes the desktop
+start that way, and `rotate` still turns to any of the four.
+
 ## scale
 
 `/data/local/zygone/bin/zygone scale 150` makes everything 1.5 times as large; `75` smaller and sharper, since
@@ -231,6 +240,7 @@ In `/data/local/zygone`:
 | `request`, `answer` | What a `takeover` or `show` command asked the daemon, and its answer. |
 | `floor` | The GPU's lowest clock from before a desktop held it up, for the next daemon if this one is killed. |
 | `mouse`, `touchpad`, `turn`, `zoom` | What the `mouse`, `touchpad`, `rotate` and `scale` commands kept, or the menu or the guest's `control` pipe. |
+| `turns` | The orientations that the menu's arrows leave out, added up: 1 for 0, 2 for 90, 4 for 180, 8 for 270. No file: none. |
 | `monitor` | The monitor a desktop was moved to last, by SurfaceFlinger's id. |
 | `turn-monitor`, `zoom-monitor` | What `rotate` and `scale` kept on a monitor. |
 | `on-monitor` | There while the desktop is on a monitor, so the next daemon gives it back if this one is killed. |

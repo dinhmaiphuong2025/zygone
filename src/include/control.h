@@ -33,6 +33,9 @@ enum screen_type {
 #define MOUSE_LEAST 10
 #define MOUSE_MOST 1000
 
+/* The bits of all four orientations. */
+#define TURNS_ALL 15
+
 /* What zygone scale takes, in percent. */
 #define ZOOM_LEAST 50
 #define ZOOM_MOST 300
@@ -41,7 +44,8 @@ struct screen_message {
   int32_t type;
   int32_t pid;     /* GPU */
   int32_t setting; /* SETTING: CONTROL_MOUSE, _TOUCHPAD, _TURN, _ZOOM,
-                      _BUTTON or _CUTOUT, from the control pipe or the menu */
+                      _BUTTON, _CUTOUT or _TURNS, from the control pipe or the
+                      menu */
   int32_t value;   /* SETTING: in that one's own field's range */
 };
 
@@ -67,6 +71,7 @@ enum control_type {
   CONTROL_MONITOR,  /* whether one is plugged in, for the menu */
   CONTROL_BRIGHTNESS, /* never sent: a setting the screen process makes
                          itself, in percent */
+  CONTROL_TURNS,      /* which orientations the menu's arrows leave out */
 };
 
 /* A real touchpad: where its axes begin and how long they are, in its own
@@ -104,6 +109,8 @@ struct control_message {
   int32_t touchpad; /* TOUCHPAD: 1 or 0 */
   int32_t turn;     /* TURN, SHOW: 0, 90, 180 or 270, clockwise */
   int32_t zoom;     /* ZOOM, SHOW: percent, ZOOM_LEAST to ZOOM_MOST */
+  int32_t barred;   /* TURNS: a bit for each one left out, 1 for 0, 2 for 90, 4
+                       for 180, 8 for 270. Never all: below TURNS_ALL */
   int32_t
       button; /* BUTTON: how far down, 0 to 999, and 1000 more on the right */
 };

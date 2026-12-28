@@ -35,7 +35,7 @@ check "the daemon, in a folder of its own, with screen processes and guests that
 check "a monitor's size, rate and place as Android 10, 15 and 17 write them, and what it is given back" "$BIN/monitor" "$T/monitor"
 check "the phone's buttons, and a headset's that is pulled out" "$BIN/keys"
 check "the menu's degree sign at every size, never a '?'" "$BIN/glyphs"
-check "the keyboard and More, drawn from kept pictures, are what a new draw gives" "$BIN/kept"
+check "the keyboard and More, drawn from kept pictures, are what a new draw gives; the arrows pass the orientations that are off" "$BIN/kept"
 check "Clawd's show, whole, on panels of every shape" "$BIN/show"
 check "Android's crash recovery: a mitigation in the last hour stops a takeover, read as Android writes it" \
     sh -c 'javac -source 8 -target 8 -Xlint:-options -d "$1" java/zygone/Watchdog.java tests/WatchdogTest.java && java -cp "$1" WatchdogTest "$1"' - "$T"
