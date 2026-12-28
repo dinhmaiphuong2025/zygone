@@ -405,8 +405,6 @@ static int touch_ready(int fd, uint32_t mask, void *data) {
 
 /* A pen on the screen: a mouse that is where the tip is */
 
-#define PEN_FINGER (MAX_FINGERS - 1) /* what Zygone's keyboard takes it for */
-
 struct pen_device {
   struct pen shape;
   int x, y;      /* in its own units */

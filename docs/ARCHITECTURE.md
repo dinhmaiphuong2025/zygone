@@ -359,7 +359,9 @@ on a phone with a render node.
   handle on the glass's edge, `panel->button`, and the card it opens, `panel->menu`. They are drawn with
   `draw.c`'s shapes and the splash's font, premultiplied, and moving the handle only moves its layer. `seat.c` gives
   them a finger that goes down on them before the guest or the touchpad sees one, because a guest that turned
-  or scaled itself may have broken its own touch (`docs/research/guest-rotation.md`). A key asks for a
+  or scaled itself may have broken its own touch (`docs/research/guest-rotation.md`). `pointer.c` does the same with
+  a mouse. Over these layers the guest is told that the mouse left, so its cursor goes, and `menu_pointer()` shows an
+  arrow of Zygone's own on a layer above them all, `panel->pointer`. A key asks for a
   setting the way a line in the control pipe does, and the change comes back the same way. Where the handle
   was put is kept as a setting too.
 

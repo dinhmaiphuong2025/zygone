@@ -135,7 +135,7 @@ check "the server ends after it" ended
 check "the 40 moves were drawn a few times, not 40" menus 1 20
 check "Brightness's plus asked for 70 %, from 60" grep -q "^brightness 70$" "$T/log"
 MENU=1 server
-check "Zygone's keyboard: from More, the window above it, Shift, Ctrl, a held layer, Caps, Hide" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H keyboard
+check "Zygone's keyboard: from More, the window above it, Shift, Ctrl, a held layer, Caps, a click, Hide" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H keyboard
 check "the server ends after it" ended
 MENU=1 TURN=90 server
 check "Zygone's keyboard on a panel turned 90" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H keyboard 90
@@ -144,7 +144,7 @@ MENU=1 PRESSURE=1 server
 check "a touchscreen that opens every slot on a tap: one finger, and the menu's keys work" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H ghost
 check "the server ends after it" ended
 MENU=1 server
-check "the menu: its handle, a tap, Turn right, Close, and the window hears none of it" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H menu
+check "the menu: its handle, a tap, Turn right, Close, by a finger and a mouse, and the window hears none of it" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H menu
 check "the server ends after it" ended
 server
 check "damage that reaches outside the window and leaves part of it out: all of it is drawn" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H liar

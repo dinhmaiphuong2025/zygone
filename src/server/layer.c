@@ -103,6 +103,7 @@ enum {
   Z_CURSOR,
   Z_MENU,
   Z_BUTTON,
+  Z_POINTER,
   Z_END
 };
 static const struct panel *the_panel;
@@ -1423,6 +1424,11 @@ static void button(struct panel *panel, const uint32_t *pixels, int width,
   overlay(Z_BUTTON, panel, pixels, width, height, x, y, density);
 }
 
+static void pointer(struct panel *panel, const uint32_t *pixels, int width,
+                    int height, int x, int y, double density) {
+  overlay(Z_POINTER, panel, pixels, width, height, x, y, density);
+}
+
 static void keyboard(struct panel *panel, const uint32_t *pixels, int width,
                      int height, int x, int y, double density) {
   overlay(Z_KEYBOARD, panel, pixels, width, height, x, y, density);
@@ -1500,14 +1506,17 @@ void layer_init(struct panel *panel, ANativeWindow *on) {
     panel_view(panel, 0, 100); /* which do not turn, and have its size */
   }
   static const char *const names[OVERLAYS] = {
-      "zygone keyboard", "zygone cursor", "zygone menu", "zygone button"};
+      "zygone keyboard", "zygone cursor", "zygone menu", "zygone button",
+      "zygone pointer"};
   for (int i = 0; i < OVERLAYS; i++)
     overlays[i].layer = ASurfaceControl_createFromWindow(window, names[i]);
   if (overlays[Z_KEYBOARD - Z_KEYBOARD].layer &&
       overlays[Z_MENU - Z_KEYBOARD].layer &&
-      overlays[Z_BUTTON - Z_KEYBOARD].layer) {
+      overlays[Z_BUTTON - Z_KEYBOARD].layer &&
+      overlays[Z_POINTER - Z_KEYBOARD].layer) {
     panel->menu = menu;
     panel->button = button;
+    panel->pointer = pointer;
     panel->keyboard = keyboard;
   }
   if (!panel->gpu)

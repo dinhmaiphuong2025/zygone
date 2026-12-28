@@ -268,12 +268,14 @@ static void enter(void *data, struct wl_pointer *pointer, uint32_t serial,
   (void)surface;
   motion(data, pointer, 0, x, y);
 }
+static int mouse_leaves;
 static void leave(void *data, struct wl_pointer *pointer, uint32_t serial,
                   struct wl_surface *surface) {
   (void)data;
   (void)pointer;
   (void)serial;
   (void)surface;
+  mouse_leaves++;
 }
 static void button(void *data, struct wl_pointer *pointer, uint32_t serial,
                    uint32_t time, uint32_t which, uint32_t state) {
@@ -548,6 +550,17 @@ static void pad_at(const char *path, int slot, int x, int y, bool ends) {
 static void pad_two(const char *path, int x1, int y1, int x2, int y2) {
   pad_at(path, 0, x1, y1, false);
   pad_at(path, 1, x2, y2, true);
+}
+/* A mouse to a place on the panel, from its corner, at 1.5 pixels a step. */
+static void mouse_to(const char *path, double x, double y) {
+  const struct input_event move[] = {
+      {.type = EV_REL, .code = REL_X, .value = -20000},
+      {.type = EV_REL, .code = REL_Y, .value = -20000},
+      {.type = EV_SYN, .code = SYN_REPORT},
+      {.type = EV_REL, .code = REL_X, .value = (int)(x / 1.5)},
+      {.type = EV_REL, .code = REL_Y, .value = (int)(y / 1.5)},
+      {.type = EV_SYN, .code = SYN_REPORT}};
+  send_events(path, move, sizeof(move));
 }
 static void pad_button(const char *path, int down) {
   const struct input_event press[] = {
@@ -1629,6 +1642,20 @@ int main(int argc, char **argv) {
       keys_count = 0;
     }
 
+    if (!keys_turn) { /* a mouse types on it too */
+      double x, w;
+      osk_slot(&g, OSK_TEN, 0, &x, &w);
+      mouse_to(argv[4], (x + w / 2) * u,
+               height - tall + (g.top[1] + g.tall[1] / 2) * u);
+      pad_button(argv[4], 1);
+      settle(display);
+      expect("a click on a key", keys_count, keys_got[0], 1, KEY_Q * 2 + 1);
+      pad_button(argv[4], 0);
+      settle(display);
+      expect("until it is let go", keys_count, keys_got[1], 2, KEY_Q * 2);
+      keys_count = 0;
+    }
+
     if (!keys_turn) { /* a key held while the touchscreen changes its ways */
       double x, w;
       osk_slot(&g, OSK_TEN, 0, &x, &w);
@@ -1982,6 +2009,40 @@ int main(int argc, char **argv) {
     finger_at(argv[3], 0, -1, 0, true);
     settle(display);
     expect("no touch reached the window", touch_x, 0, -1, 0);
+    /* A mouse does all that a finger does there: a monitor has no other. */
+    wl_pointer_add_listener(wl_seat_get_pointer(seat), &pointer_listener, NULL);
+    mouse_to(argv[4], zoomed_w - 60, 60);
+    settle(display);
+    const int arrow_x = (int)(zoomed_w - 60 + 2 * u),
+              arrow_y = (int)(60 + 6 * u);
+    expect("the cursor over the menu is Zygone's own",
+           panel_at(panel, zoomed_w, arrow_x, arrow_y) == 0xffffffffu, 0, 1, 0);
+    pad_button(argv[4], 1);
+    pad_button(argv[4], 0);
+    settle(display);
+    expect("and gone from the window's",
+           panel_at(panel, zoomed_w, arrow_x, arrow_y) == 0xff102030u, 0, 1, 0);
+    expect("a click beside the card closes it",
+           panel_at(panel, zoomed_w, probe_x, probe_y), 0, 0xff102030u, 0);
+    mouse_leaves = 0;
+    mouse_to(argv[4], lx, ly);
+    settle(display);
+    expect("the window hears that the mouse left for the handle", mouse_leaves,
+           0, 1, 0);
+    pad_button(argv[4], 1);
+    pad_button(argv[4], 0);
+    settle(display);
+    expect("a click on the handle: the card",
+           (panel_at(panel, zoomed_w, probe_x, probe_y) & 0xf0f0f0) == 0, 0, 1,
+           0);
+    expect("the window heard no click of these", left_down, left_up, 0, 0);
+    mouse_to(argv[4], zoomed_w - 60, 60);
+    for (int i = 0; i < 2; i++) { /* one closes it, one is the window's */
+      pad_button(argv[4], 1);
+      pad_button(argv[4], 0);
+      settle(display);
+    }
+    expect("and the next one is the window's", left_down, left_up, 1, 1);
     return failed;
   }
 

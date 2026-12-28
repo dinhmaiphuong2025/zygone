@@ -10,6 +10,9 @@
 #include <wayland-server-protocol.h>
 
 #define MAX_FINGERS 16
+#define PEN_FINGER                                                             \
+  (MAX_FINGERS - 1)  /* what Zygone's keyboard takes a pen for,                \
+                      * and a mouse */
 #define KEYS 256     /* above are buttons, and keys no keymap has */
 #define MAX_DEPTH 32 /* of surfaces in surfaces, and popups on popups */
 #define MAX_SCALE 8
@@ -39,6 +42,8 @@ struct pointer {
   double speed;             /* pixels for one step of the mouse */
   bool visible;             /* not while fingers are used */
   uint32_t buttons;         /* that are down, from BTN_MOUSE */
+  bool menu, keys;          /* the left one went down on Zygone's menu, or
+                             * on its keyboard */
   struct surface *focus, *cursor;
   struct wl_listener focus_gone, cursor_gone;
   int focus_x, focus_y, focus_scale, hot_x, hot_y;
@@ -220,6 +225,7 @@ struct server {
     int action, action_tab; /* what act() does, and on which tab */
     int actions;            /* how many of it wait */
     int brightness;         /* the panel's, in percent: 0 for not known */
+    int pointer; /* how wide menu_pointer()'s picture is, 0 while hidden */
     struct wl_event_source *idle_timer, *hold_timer;
   } menu;
   struct keyboard keyboard;
@@ -529,6 +535,8 @@ bool menu_wants(struct server *server, double x, double y);
 bool menu_at(const struct server *server, double x, double y);
 /* A finger that the menu took moved, or lifted when down is false. */
 void menu_finger(struct server *server, bool down, double x, double y);
+/* The mouse is over what is Zygone's, where the guest shows no cursor: ours. */
+void menu_pointer(struct server *server, bool on);
 /* Or it was taken away: no tap, and a handle that was held goes back. */
 void menu_cancel(struct server *server);
 

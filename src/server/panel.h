@@ -94,6 +94,9 @@ struct panel {
   /* Above that: the handle that opens the menu. NULL where menu is. */
   void (*button)(struct panel *panel, const uint32_t *pixels, int width,
                  int height, int x, int y, double density);
+  /* Above them all: the mouse's cursor over those. NULL where menu is. */
+  void (*pointer)(struct panel *panel, const uint32_t *pixels, int width,
+                  int height, int x, int y, double density);
 };
 
 /* A place on the panel, in pixels of density percent of it. As the glass's are

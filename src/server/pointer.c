@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later */
 /* A mouse. It is not there until one is plugged in, or a pen is used. */
 #include "internal.h"
+#include "menu.h"
 
 #include <linux/input-event-codes.h>
 
@@ -121,6 +122,19 @@ void pointer_motion(struct server *server, double dx, double dy) {
   pointer->x = limit(pointer->x + dx, server->panel->width);
   pointer->y = limit(pointer->y + dy, server->panel->height);
   damage_cursor(server);
+  /* The menu and the keyboard are above the guest's cursor, and theirs to
+   * press: it hears that the mouse left. */
+  const bool ours =
+      pointer->menu || pointer->keys ||
+      (!pointer->buttons &&
+       (menu_at(server, pointer->x, pointer->y) || osk_at(server, pointer->y)));
+  if (ours)
+    set_focus(server, NULL);
+  menu_pointer(server, ours);
+  if (pointer->menu)
+    menu_finger(server, true, pointer->x, pointer->y);
+  if (ours)
+    return;
   /* While a button is down, all goes to where it went down. */
   if (!pointer->buttons)
     set_focus(server, placed_at(server, pointer->x, pointer->y));
@@ -133,6 +147,24 @@ void pointer_motion(struct server *server, double dx, double dy) {
 void pointer_button(struct server *server, uint32_t button, bool down) {
   struct pointer *pointer = &server->pointer;
   const uint32_t bit = 1u << (button - BTN_MOUSE);
+  if (pointer->menu || pointer->keys) { /* nobody hears of other buttons */
+    if (button != BTN_LEFT || down)
+      return;
+    if (pointer->menu)
+      menu_finger(server, false, pointer->x, pointer->y);
+    else
+      osk_lift(server, PEN_FINGER);
+    pointer->menu = pointer->keys = false;
+    pointer_motion(server, 0, 0); /* the card may have closed */
+    return;
+  }
+  if (down && button == BTN_LEFT && !pointer->buttons) {
+    pointer->menu = menu_wants(server, pointer->x, pointer->y);
+    pointer->keys =
+        !pointer->menu && osk_wants(server, PEN_FINGER, pointer->x, pointer->y);
+    if (pointer->menu || pointer->keys)
+      return;
+  }
   if (!(pointer->buttons & bit) == !down)
     return;
   if (down) {
@@ -203,6 +235,12 @@ void pointer_frame(struct server *server) {
 }
 
 void pointer_release_all(struct server *server) {
+  if (server->pointer.menu)
+    menu_cancel(server);
+  if (server->pointer.keys)
+    osk_cancel(server, PEN_FINGER);
+  server->pointer.menu = server->pointer.keys = false;
+  menu_pointer(server, false);
   for (uint32_t i = 0; i < 16; i++)
     if (server->pointer.buttons >> i & 1)
       pointer_button(server, BTN_MOUSE + i, false);
@@ -211,6 +249,7 @@ void pointer_release_all(struct server *server) {
 
 void pointer_hide(struct server *server) {
   damage_cursor(server);
+  menu_pointer(server, false);
   server->pointer.visible = false;
 }
 

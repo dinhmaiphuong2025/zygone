@@ -650,6 +650,36 @@ void menu_draw(struct server *server) {
   draw_handle(server);
 }
 
+/* An arrow, its tip where the mouse is. */
+void menu_pointer(struct server *server, bool on) {
+  struct panel *panel = server->panel;
+  const double u = u_of(panel), k = density(panel), g = u * k;
+  const int w = (int)ceil(14 * g), h = (int)ceil(18 * g);
+  struct canvas c = {0};
+  if (!panel->pointer || (!on && !server->menu.pointer))
+    return;
+  if (on && server->menu.pointer != w &&
+      (c.pixels = calloc((size_t)w, h * 4))) {
+    c.width = w;
+    c.height = h;
+    static const double x[] = {1, 1, 5, 11.5, 1}, y[] = {1, 16, 12, 11.5, 1};
+    for (int row = 0; row < h; row++)
+      for (int i = 0; i < w; i++) {
+        const double ax = (i + 0.5) / g - 1, ay = (row + 0.5) / g - 1;
+        if (ax > 0 && ay > ax && ay < (ax < 4 ? 15 - ax : 11.3 - ax / 13))
+          c.pixels[row * w + i] = draw_colour(0xffffff, 1);
+      }
+    for (int i = 0; i < 4; i++)
+      draw_segment(&c, x[i] * g, y[i] * g, x[i + 1] * g, y[i + 1] * g, 1.2 * g,
+                   draw_colour(0, 1));
+  }
+  server->menu.pointer = on ? w : 0;
+  panel->pointer(panel, c.pixels, on ? w : 0, on ? h : 0,
+                 (int)lround(server->pointer.x - u),
+                 (int)lround(server->pointer.y - u), k);
+  free(c.pixels);
+}
+
 void menu_destroy(struct server *server) {
   if (server->menu.idle_timer)
     wl_event_source_remove(server->menu.idle_timer);
