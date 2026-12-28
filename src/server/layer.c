@@ -1122,7 +1122,8 @@ static bool show(struct panel *panel, struct shown *stack, int count,
     ASurfaceTransaction_setVisibility(t, pixels_layer, false);
     pixels_shown = false;
   }
-  ASurfaceTransaction_setOnComplete(t, NULL, completed);
+  /* Not used, but Android 10 and 11 end a program that gives NULL. */
+  ASurfaceTransaction_setOnComplete(t, &released_write, completed);
   ASurfaceTransaction_apply(t);
   ASurfaceTransaction_delete(t);
   pictures_shown = count;
@@ -1170,7 +1171,9 @@ static uint32_t *lock(struct panel *panel, struct rect *damage, int *stride) {
 
 static int given = -1; /* the last one Android got */
 #define NONE_BEFORE UINTPTR_MAX
-#define SETS 1024 /* before their numbers begin again */
+/* What a context has for a set, until the numbers begin again. From 1: Android
+ * 10 and 11 end a program that gives NULL. */
+#define SET_NUMBER(set) ((set) % 1024 + 1)
 
 /* On a thread of Android's. context is the picture that was shown before, and
  * the set it is of: one of an old set is not ours to draw into any more. */
@@ -1181,7 +1184,7 @@ static void posted_done(void *context, ASurfaceTransactionStats *stats) {
   if (before == NONE_BEFORE)
     return;
   pthread_mutex_lock(&ring_mutex);
-  if (before / RING_SIZE == set % SETS)
+  if (before / RING_SIZE == SET_NUMBER(set))
     ring_back(&ring, (int)(before % RING_SIZE));
   pthread_cond_signal(&ring_freed);
   pthread_mutex_unlock(&ring_mutex);
@@ -1217,7 +1220,7 @@ static void post(struct panel *panel) {
   pthread_mutex_lock(&ring_mutex);
   const uintptr_t before =
       given < 0 ? NONE_BEFORE
-                : (uintptr_t)(set % SETS) * RING_SIZE + (uintptr_t)given;
+                : (uintptr_t)SET_NUMBER(set) * RING_SIZE + (uintptr_t)given;
   given = drawn;
   pthread_mutex_unlock(&ring_mutex);
   give(drawn, before, pixels_shown ? NULL : panel);
@@ -1279,7 +1282,7 @@ static void overlay_done(void *context, ASurfaceTransactionStats *stats) {
   wait_fence(
       ASurfaceTransactionStats_getPreviousReleaseFenceFd(stats, o->layer));
   pthread_mutex_lock(&ring_mutex);
-  if (which / OVERLAYS == o->set % SETS)
+  if (which / OVERLAYS == SET_NUMBER(o->set))
     ring_back(&o->ring, (int)(before % RING_SIZE));
   pthread_mutex_unlock(&ring_mutex);
 }
@@ -1335,7 +1338,7 @@ static void overlay_draw(ASurfaceTransaction *t, struct overlay *o,
   }
   pthread_mutex_lock(&ring_mutex);
   const int which = ring_take(&o->ring, &(struct rect){0});
-  const uintptr_t set = o->set % SETS;
+  const uintptr_t set = SET_NUMBER(o->set);
   pthread_mutex_unlock(&ring_mutex);
   /* The guest's frames would wait for one to come back: up to 30 ms on the S10
    * while More scrolled. This one is new instead. */
