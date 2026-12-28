@@ -14,6 +14,14 @@ static const char *last_number(const char *text) {
   return colon ? colon + 1 : "";
 }
 
+/* One of Android's modes, "{id=1, width=1080, height=2340, fps=90.0, ...}". A
+ * later Android 16 has more between the id and the width. */
+static bool mode_at(const char *at, int *id, int *w, int *h, double *fps) {
+  const char *width = strstr(at, "width=");
+  return width && sscanf(at, "{id=%d", id) == 1 &&
+         sscanf(width, "width=%d, height=%d, fps=%lf", w, h, fps) == 3;
+}
+
 /* Two lines of 'dumpsys display' say how Android has turned the panel, which
  * modes it has, and how fast Android lets apps draw. The fastest mode at the
  * size the panel runs at, within that, is its rate: an adaptive panel idles
@@ -41,8 +49,7 @@ static int display_info(struct screen_info *screen) {
     for (at = strstr(line, "{id="); at; at = strstr(at + 1, "{id=")) {
       int id, w, h;
       double fps;
-      if (sscanf(at, "{id=%d, width=%d, height=%d, fps=%lf", &id, &w, &h,
-                 &fps) != 4)
+      if (!mode_at(at, &id, &w, &h, &fps))
         continue;
       if (pass == 0 && id == active) {
         width = w;
