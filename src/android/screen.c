@@ -151,11 +151,128 @@ void rotation_release_wait(int seconds) {
             seconds);
 }
 
+/* A monitor in 'dumpsys display', up to what Android shows on it: a layer
+ * stack, how it is turned, which part of it, and where on the monitor. An HDMI
+ * one is Android 10's. NULL if it is not plugged in. */
+static const char *monitor_text(long long monitor) {
+  static char text[65536]; /* a monitor with many modes has a long line */
+  char id[24] = "";
+  if (monitor != ANY_MONITOR)
+    snprintf(id, sizeof(id), "%lld\"", monitor);
+  if (setenv("ZG_MONITOR", id, 1) < 0 ||
+      RUN(text, sizeof(text), "sh", "-c",
+          "dumpsys display | awk '/DisplayDeviceInfo[{]/ "
+          "{ on = index($0, \"\\\"local:\" ENVIRON[\"ZG_MONITOR\"]) && "
+          "/, type (EXTERNAL|HDMI),/ } on; "
+          "on && /mCurrentDisplayRect=/ { exit }'") != 0)
+    return NULL;
+  return strstr(text, "uniqueId=\"local:");
+}
+
+/* In the mode it runs at. What Android draws there says nothing: Samsung's
+ * mirror has the phone's own size, upright in the middle. */
+static bool monitor_read(struct screen_info *screen, long long monitor) {
+  const char *text = monitor_text(monitor), *at;
+  int active, id, w, h;
+  double fps, dpi = 0;
+  if (!text ||
+      sscanf(text, "uniqueId=\"local:%lld\", %d x %d, modeId %d",
+             &screen->monitor, &screen->width, &screen->height, &active) != 4 ||
+      screen->width < 1 || screen->height < 1)
+    return false;
+  screen->hz = 60;
+  for (at = strstr(text, "{id="); at; at = strstr(at + 1, "{id="))
+    if (mode_at(at, &id, &w, &h, &fps) && id == active && fps >= 1)
+      screen->hz = (int)(fps + 0.5);
+  /* A desktop picks its scale by the size. Android's density for a monitor is a
+   * television's, seen from a sofa, and SurfaceFlinger says 213 or 320 of one
+   * that does not tell its size. */
+  if ((at = strstr(text, ", density ")))
+    sscanf(at, ", density %*d, %lf x", &dpi);
+  if (dpi < 50 || dpi > 200)
+    dpi = 96;
+  screen->width_mm = (int)(screen->width * 25.4 / dpi);
+  screen->height_mm = (int)(screen->height * 25.4 / dpi);
+  return true;
+}
+
+long long kept_monitor(const char *path) {
+  long long monitor = 0;
+  FILE *file = fopen(path, "re");
+  if (!file)
+    return 0;
+  if (fscanf(file, "%lld", &monitor) != 1)
+    monitor = 0;
+  fclose(file);
+  return monitor;
+}
+
+void keep_monitor(const char *path, long long monitor) {
+  char text[24];
+  const int size = snprintf(text, sizeof(text), "%lld\n", monitor);
+  if (monitor)
+    write_file(path, text, (size_t)size, 0600);
+  else
+    unlink(path);
+}
+
+/* The monitor the desktop is on, for the commands, and for the next daemon if
+ * this one is killed. */
+#define ON_MONITOR ZG_DIR "/on-monitor"
+
+void monitor_take(long long monitor) { keep_monitor(ON_MONITOR, monitor); }
+
+long long on_monitor(void) { return kept_monitor(ON_MONITOR); }
+
+/* Android's display manager writes only what changed by its own count, and it
+ * never heard of what Zygone wrote. So what it has now is written for it. */
+void monitor_release(void) {
+  const long long on = on_monitor();
+  if (!on)
+    return;
+  const char *text = monitor_text(on);
+  const char *at = text ? strstr(text, "mCurrentLayerStack=") : NULL;
+  char id[24], n[10][12] = {{0}}; /* the stack, the turn, two rectangles */
+  if (at && sscanf(text, "uniqueId=\"local:%23[-0-9]", id) == 1 &&
+      sscanf(at, "mCurrentLayerStack=%11[-0-9]", n[0]) == 1 &&
+      (at = strstr(at, "mCurrentOrientation=")) &&
+      sscanf(at, "mCurrentOrientation=%11[0-9]", n[1]) == 1 &&
+      (at = strstr(at, "mCurrentLayerStackRect=")) &&
+      sscanf(at,
+             "mCurrentLayerStackRect=Rect(%11[-0-9], %11[-0-9] - "
+             "%11[-0-9], %11[-0-9])",
+             n[2], n[3], n[4], n[5]) == 4 &&
+      (at = strstr(at, "mCurrentDisplayRect=")) &&
+      sscanf(at,
+             "mCurrentDisplayRect=Rect(%11[-0-9], %11[-0-9] - %11[-0-9], "
+             "%11[-0-9])",
+             n[6], n[7], n[8], n[9]) == 4) {
+    const pid_t pid = fork();
+    if (pid == 0)
+      exec_java(3, (const char *const[]){"zygone.Monitor", id, n[0], n[1], n[2],
+                                         n[3], n[4], n[5], n[6], n[7], n[8],
+                                         n[9], NULL});
+    if (pid > 0 && wait_child(pid, 200)) { /* app_process takes a second */
+      printf("the monitor is Android's again\n");
+    } else {
+      if (pid > 0)
+        end_child(pid);
+      fprintf(stderr, "the monitor is not given back: app_process hangs\n");
+    }
+  } else {
+    printf("the monitor is not given back: it is gone\n");
+  }
+  keep_monitor(ON_MONITOR, 0);
+}
+
 /* The size is the panel's own way up, whichever way Android has turned it:
  * Zygone's layer is turned back to it. */
-bool screen_read(struct screen_info *screen) {
+bool screen_read(struct screen_info *screen, long long monitor) {
   char out[256], period[64];
   int density = 0;
+  memset(screen, 0, sizeof(*screen));
+  if (monitor && monitor_read(screen, monitor))
+    return true;
   memset(screen, 0, sizeof(*screen));
   if (RUN(out, sizeof(out), "wm", "size") != 0 ||
       sscanf(last_number(out), "%dx%d", &screen->width, &screen->height) != 2 ||

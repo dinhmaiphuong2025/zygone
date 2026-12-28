@@ -18,7 +18,8 @@ Commands:
                             that container starts, or restarts, with the folder
                             bound in
   clawd [SECONDS]           Show Clawd, the test program, 30 seconds at first
-  show                      Show the desktop again after Back to Android
+  show [phone|monitor]      Show the desktop again after Back to Android, or
+                            move it to a monitor that is plugged in, and back
   stop                      End the daemon, and a takeover with it
   status                    Say whether the daemon runs, and where its log is
   help                      Show this help
@@ -74,7 +75,7 @@ Reads only, and prints three groups, each line with a ✓ or a ✗ and, under a 
 |---|---|
 | **Must have** | `Android 10 or newer`, `SurfaceFlinger`, `app_process` (`/system/bin/app_process`), and `Screen size`, read with `wm size`. Without one of them Zygone does not start. |
 | **Recommended** | `Touchscreen and Volume Down`, `Android 12 or newer`, `Touch boost`, `uinput on Linux 4.5 or newer`, and `GPU floor` (see [Architecture](ARCHITECTURE.md#the-gpus-clock)). [Getting started](INSTALL.md#what-you-need) says what each one costs. |
-| **This phone** | The model, the kernel, whether the kernel's display side is `DRM` or `framebuffer`, how the backlight is set, whether Droidspaces is installed in `/data/local/Droidspaces`, and the GPU that [VirGL](GPU.md) draws with, while the daemon runs. |
+| **This phone** | The model, the kernel, whether the kernel's display side is `DRM` or `framebuffer`, how the backlight is set, whether Droidspaces is installed in `/data/local/Droidspaces`, the [monitor](#show) if one is plugged in, and the GPU that [VirGL](GPU.md) draws with, while the daemon runs. |
 
 `takeover` and `clawd` test the first three must-haves again, and stop with one line for each that is missing,
 such as `Zygone needs Android 10 or newer, and this is Android 9 (API 28)`. `daemon` tests Android's version
@@ -162,6 +163,31 @@ Shows the desktop again after Back to Android without a takeover, as it was. Pri
 shown already, and exits with 0. Otherwise it exits with 1 and says why: `no desktop is waiting`, `the desktop has
 no window yet`, or `zygone is not running`. The [app](INSTALL.md#the-app) runs this command.
 
+`/data/local/zygone/bin/zygone show monitor` moves the desktop to a monitor, and the phone's own screen, touch and
+volume keys are Android's meanwhile. `show phone` brings it back. It moves while it runs, and is told the new size.
+
+- **The phone has to show a picture on the monitor by itself first,** mirrored or not: over USB-C with video out, or
+  whatever else Android calls an external display. Zygone finds it there, whoever made the phone, and `check` has it
+  in its `Monitor` line. With several it takes the first. Some phones ask before they show anything. Without one the
+  answer is `no monitor is plugged in`, and the desktop stays where it is.
+- **The desktop gets the monitor's own size and rate,** in the mode Android runs it at, also when Android shows
+  only the phone upright in the middle of it.
+- **Mouse and keyboard:** any that are plugged in are the desktop's while it is shown. See
+  [Touch, mouse and keyboard](INPUT.md#on-a-monitor).
+- **`rotate` and `scale` are kept apart for the monitor,** so what suits the phone stays as it was.
+- **The phone's screen stays on meanwhile,** as Zygone keeps it on for a desktop on the phone too. The power key is
+  Android's.
+
+Zygone remembers the last monitor a desktop was moved to, and never moves one by itself:
+
+| When | What happens |
+|---|---|
+| A desktop starts, or `show` or the app brings back a hidden one | On that monitor if it is plugged in, otherwise on the phone |
+| `show` or the app while it is on the monitor | It comes to the phone, and the monitor is forgotten |
+| The cable is pulled | The desktop hides, as with Back to Android. The monitor is still remembered |
+| A monitor is plugged in | Nothing, until `show monitor`, or `show` for a hidden desktop |
+| `takeover` | On the phone's own screen, always: Android's UI is what runs a monitor |
+
 ## stop
 
 Ends the daemon and waits up to 200 seconds for it. During a takeover that stops the container it started and
@@ -201,9 +227,12 @@ In `/data/local/zygone`:
 | `log.old` | The same from the daemon before this one, so after a crash that restarted the phone it is still there. |
 | `boot.log`, `boot.err` | What the module's boot script did at the last boot, and what its `daemon` command said to it. |
 | `lock` | Held while the daemon runs. It holds the process id. |
-| `request`, `answer` | What a `takeover` command asked the daemon, and its answer. |
+| `request`, `answer` | What a `takeover` or `show` command asked the daemon, and its answer. |
 | `floor` | The GPU's lowest clock from before a desktop held it up, for the next daemon if this one is killed. |
 | `mouse`, `touchpad`, `turn`, `zoom` | What the `mouse`, `touchpad`, `rotate` and `scale` commands kept, or the menu or the guest's `control` pipe. |
+| `monitor` | The monitor a desktop was moved to last, by SurfaceFlinger's id. |
+| `turn-monitor`, `zoom-monitor` | What `rotate` and `scale` kept on a monitor. |
+| `on-monitor` | There while the desktop is on a monitor, so the next daemon gives it back if this one is killed. |
 | `cutout`, `button` | "Use the camera area", and where the menu's bar was put. |
 | `rotation` | Android's own auto-rotate setting, while Zygone holds it. |
 | `zygone.jar`, `libzygone.so`, `virgl-server` | The screen process and the VirGL server, unpacked at each start of the daemon and removed at its end. |

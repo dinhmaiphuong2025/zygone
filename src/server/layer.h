@@ -15,5 +15,8 @@ void layer_init(struct panel *panel, ANativeWindow *window);
  * percent as large: panel_view(), and our own pictures are made again at the
  * new size. Tell the server after. */
 void layer_view(struct panel *panel, int turn, int zoom);
+/* The glass is another one, once the window has its size: Android cuts every
+ * picture to the black one behind them. */
+void layer_size(int width, int height);
 
 #endif

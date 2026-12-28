@@ -92,8 +92,12 @@ struct screen_info {
   int top;  /* lines that the camera sits in */
   int turn; /* how far Android has turned the panel clockwise: 0 to 270, or
              * -1 when it is not known */
+  long long monitor; /* SurfaceFlinger's id of it, 0 for the phone's own */
 };
-bool screen_read(struct screen_info *screen);
+/* That monitor if it is plugged in, otherwise the phone's own screen. The id
+ * comes from the monitor's EDID and the port, the same each time. */
+#define ANY_MONITOR -1
+bool screen_read(struct screen_info *screen, long long monitor);
 int android_turn(void); /* how far Android has turned the panel now, or -1 */
 /* Holds Android's rotation at turn while the guest is shown, and puts its
  * auto-rotate setting back as it was. Both need Android's UI up: release is
@@ -101,6 +105,13 @@ int android_turn(void); /* how far Android has turned the panel now, or -1 */
 void rotation_hold(int turn);
 bool rotation_release(void);
 void rotation_release_wait(int seconds);
+/* While the desktop is on a monitor, which takes that from Android
+ * (Monitor.java). Release gives it back, and needs Android's UI up. */
+void monitor_take(long long monitor);
+long long on_monitor(void); /* 0: it is not on one */
+void monitor_release(void);
+long long kept_monitor(const char *path); /* 0: none */
+void keep_monitor(const char *path, long long monitor);
 
 /* android/takeover.c */
 bool takeover_allowed(void); /* false, and says why, when it is not safe */
@@ -141,6 +152,9 @@ struct input {
   uint64_t refused;        /* a bit for each device, said in the log already */
 };
 bool input_open(struct input *input, bool grab);
+/* Without it, input_new_device() is never called for: input_open() asks for it
+ * only with the touchscreen's grab. */
+void input_watch(struct input *input);
 /* Android switches a touchscreen or pen off when its screen goes off: Samsung's
  * kernels through device/enabled, mainline's through device/inhibited. In a
  * takeover Android is gone and would never switch it on: this does. */
@@ -180,7 +194,8 @@ int session_takeover(const char *container); /* NULL: whatever connects */
 int session_clawd(int seconds);              /* a client of the daemon */
 int session_stop(void);
 int session_status(void);
-int session_show(void);          /* the guest again, after Back to Android */
+/* The guest again, after Back to Android. On "phone" or "monitor", or NULL. */
+int session_show(const char *where);
 int session_mouse(int percent);  /* keeps it, and tells the running one */
 int session_touchpad(bool on);   /* the same */
 int session_rotate(int degrees); /* the same: 0, 90, 180 or 270 */

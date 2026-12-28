@@ -251,6 +251,13 @@ static int its_poll(struct pollfd *fds, nfds_t count, int ms) {
 #define ODD                                                                    \
   "primaryRefreshRateRange=[0 120] , mode 1, {id=1, width=3, height=4, "       \
   "fps=1e300, {id=1, width=3, height=4, fps=nan"
+/* A monitor, whole and cut short */
+#define THERE                                                                  \
+  "DisplayDeviceInfo{\"HDMI Screen\": uniqueId=\"local:7\", 1920 x 1080, "     \
+  "modeId 5, supportedModes [{id=5, width=1920, height=1080, fps=60.0}], "     \
+  "density 320, 90.0 x 90.0 dpi, type EXTERNAL}\nmCurrentLayerStack=2\n"       \
+  "mCurrentOrientation=1\nmCurrentLayerStackRect=Rect(0, 0 - 1080, 2340)\n"    \
+  "mCurrentDisplayRect=Rect(710, 0 - 1210, 1080)\n"
 int run(char *out, size_t size, const char *const argv[]) {
   const bool shell = !strcmp(argv[0], "sh");
   static const char *const says[] = {"Physical size: 1080x2340",
@@ -274,6 +281,8 @@ int run(char *out, size_t size, const char *const argv[]) {
     snprintf(out, size, "%s", which < 240 ? "1" : "0");
   } else if (strstr(argv[0], "droidspaces")) {
     snprintf(out, size, "%d", (int)init);
+  } else if (shell && strstr(argv[2], "ZG_MONITOR") && which < 200) {
+    snprintf(out, size, "%.*s", which < 120 ? 1000 : which * 2, THERE);
   } else if (which < 150) { /* what it should say, near enough */
     const bool wm = !strcmp(argv[0], "wm");
     snprintf(out, size, "%s",
@@ -367,6 +376,10 @@ bool input_open(struct input *input, bool grab) {
   plugs = ends[1];
   input->touch = grab ? open("/dev/null", O_RDWR | O_CLOEXEC) : -1;
   return true;
+}
+
+void input_watch(struct input *input) {
+  (void)input; /* input_open() above makes one each time */
 }
 
 void input_close(struct input *input) {
@@ -478,10 +491,14 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   const int before = shim_open_files(false);
   shim_begin(0);
   unlink("zygone/s");
-  static const char *const kept_ones[] = {MOUSE,  TOUCHPAD, TURN,    ZOOM,
-                                          BUTTON, CUTOUT,   REQUEST, ROTATION};
-  for (int i = 0; i < 8; i++)
-    unlink(kept_ones[i]);
+  for (int i = 0; i < 2; i++) { /* the monitor's, and then the phone's */
+    monitor_take(!i);
+    const char *const kept_ones[] = {MOUSE,  TOUCHPAD, TURN,    ZOOM,
+                                     BUTTON, CUTOUT,   REQUEST, ROTATION};
+    for (int j = 0; j < 8; j++)
+      unlink(kept_ones[j]);
+  }
+  keep_monitor(MONITOR, kind & 8 ? 7 : 0);
   write_file("zygone/config", "net_mode=host\nx\n", kind & 1 ? 16 : 2, 0600);
   if (kind & 2)
     write_file(ROTATION, "1 null\n", kind & 4 ? 7 : 2, 0600);

@@ -101,7 +101,7 @@ int check(void) {
       "Android's screen service draws everything Zygone shows");
   row(app_process(), true, "app_process", "/system/bin/app_process",
       "Zygone's screen process runs in it, as Android's system user");
-  const bool sized = screen_read(&screen);
+  const bool sized = screen_read(&screen, 0);
   if (sized)
     snprintf(text, sizeof(text), "%dx%d at %d Hz", screen.width, screen.height,
              screen.hz);
@@ -149,6 +149,10 @@ int check(void) {
         access("/data/local/Droidspaces/bin/droidspaces", X_OK) == 0
             ? "installed"
             : "not found");
+  if (screen_read(&screen, ANY_MONITOR) && screen.monitor)
+    snprintf(text, sizeof(text), "%dx%d at %d Hz", screen.width, screen.height,
+             screen.hz);
+  about("Monitor", screen.monitor ? text : "none plugged in");
   /* What the daemon unpacked: reading only, this makes no file. */
   about("VirGL", access(PAYLOAD_VIRGL, X_OK) < 0 ? "the daemon does not run"
                  : virgl_driver(out, sizeof(out))

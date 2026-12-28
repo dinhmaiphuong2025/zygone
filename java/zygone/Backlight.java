@@ -39,13 +39,13 @@ final class Backlight {
     static void power(boolean on) throws ReflectiveOperationException {
         Class<?> control = Class.forName("android.view.SurfaceControl");
         control.getMethod("setDisplayPowerMode", IBinder.class, int.class)
-                .invoke(null, builtInDisplay(control), on ? 2 : 0); // POWER_MODE_NORMAL, POWER_MODE_OFF
+                .invoke(null, builtInDisplay(), on ? 2 : 0); // POWER_MODE_NORMAL, POWER_MODE_OFF
     }
 
     private static boolean surfaceFlinger(int level) {
         try {
             Class<?> control = Class.forName("android.view.SurfaceControl");
-            IBinder display = builtInDisplay(control);
+            IBinder display = builtInDisplay();
             return (Boolean) control.getMethod("getDisplayBrightnessSupport", IBinder.class).invoke(null, display)
                     && (Boolean) control.getMethod("setDisplayBrightness", IBinder.class, float.class)
                             .invoke(null, display, level / 255f);
@@ -54,16 +54,24 @@ final class Backlight {
         }
     }
 
-    private static IBinder display;
+    private static IBinder builtIn;
+    private static Class<?> displays; // a process can load the library behind it only once
 
-    private static IBinder builtInDisplay(Class<?> control) throws ReflectiveOperationException {
-        if (display == null)
-            display = findDisplay(control); // a process can load the library behind it only once
-        return display;
+    private static IBinder builtInDisplay() throws ReflectiveOperationException {
+        if (builtIn == null)
+            builtIn = display(((long[]) displays().getMethod("getPhysicalDisplayIds").invoke(null))[0]); // Android 10
+        return builtIn;
     }
 
-    private static IBinder findDisplay(Class<?> control) throws ReflectiveOperationException {
-        Class<?> owner = control;
+    /** SurfaceFlinger's display of that id, null when it is not there. */
+    static IBinder display(long id) throws ReflectiveOperationException {
+        return (IBinder) displays().getMethod("getPhysicalDisplayToken", long.class).invoke(null, id);
+    }
+
+    private static synchronized Class<?> displays() throws ReflectiveOperationException {
+        if (displays != null)
+            return displays;
+        Class<?> owner = Class.forName("android.view.SurfaceControl");
         try {
             // Android 14 moved the display lookups to services.jar. Brightness stayed in SurfaceControl.
             owner = new dalvik.system.PathClassLoader("/system/framework/services.jar",
@@ -74,8 +82,7 @@ final class Backlight {
         } catch (ClassNotFoundException older) {
             // They are still in SurfaceControl.
         }
-        long[] ids = (long[]) owner.getMethod("getPhysicalDisplayIds").invoke(null); // Android 10 and newer
-        return (IBinder) owner.getMethod("getPhysicalDisplayToken", long.class).invoke(null, ids[0]);
+        return displays = owner;
     }
 
     private static int color(int level) {

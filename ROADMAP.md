@@ -106,7 +106,8 @@ it on the panel**.
 - [ ] OpenGL programs inside Xwayland, with Xwayland on the GPU
 - [ ] The S10 and the A16 brought up whole, picture and sound, with nothing but the units and the drop-ins from
       [docs/desktops](docs/desktops), [docs/gpu](docs/gpu) and [docs/sound](docs/sound)
-- [ ] Linux on Samsung DeX: the guest on the external display, while Android keeps the phone's own panel
+- [ ] The guest on an external display, while Android keeps the phone's own panel: `zygone show monitor`, one way
+      for every phone, DeX or mirror. Written, and not seen on a phone with a monitor yet
 
 ## Later
 

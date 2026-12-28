@@ -31,13 +31,16 @@
 #define LOG ZG_DIR "/log"
 #define MOUSE ZG_DIR "/mouse"       /* its speed in percent */
 #define TOUCHPAD ZG_DIR "/touchpad" /* 1 if the touchscreen moves it */
-#define TURN ZG_DIR "/turn"         /* degrees the picture is turned */
-#define ZOOM ZG_DIR "/zoom"         /* percent it is shown larger */
-#define BUTTON ZG_DIR "/button"     /* where the menu's button was put */
-#define CUTOUT ZG_DIR "/cutout"     /* 1: the picture goes under the camera */
-#define REQUEST ZG_DIR "/request"   /* what `zygone takeover` asks the daemon */
-#define ANSWER ZG_DIR "/answer"     /* and what the daemon answered */
-#define SHOWN "shown"               /* its yes to `zygone show` */
+/* Degrees the picture is turned, and percent it is shown larger: a monitor has
+ * its own, as what suits a phone in the hand does not suit it. */
+#define TURN (on_monitor() ? ZG_DIR "/turn-monitor" : ZG_DIR "/turn")
+#define ZOOM (on_monitor() ? ZG_DIR "/zoom-monitor" : ZG_DIR "/zoom")
+#define MONITOR ZG_DIR "/monitor" /* the one the guest was moved to last */
+#define BUTTON ZG_DIR "/button"   /* where the menu's button was put */
+#define CUTOUT ZG_DIR "/cutout"   /* 1: the picture goes under the camera */
+#define REQUEST ZG_DIR "/request" /* what `zygone takeover` asks the daemon */
+#define ANSWER ZG_DIR "/answer"   /* and what the daemon answered */
+#define SHOWN "shown"             /* its yes to `zygone show` */
 
 /* A refused guest that connects again and again adds a line each time, some
  * megabytes a second, until /data is full. */
@@ -279,22 +282,57 @@ static void hide(int screen_fd, struct input *input, long long *floor_until) {
   input_close(input);
   floor_release("");
   rotation_release();
+  monitor_release();
   *floor_until = 0;
   printf("Android shows; `zygone show` brings the guest back\n");
 }
 
+static struct control_message show_on(const struct screen_info *screen,
+                                      int backlight) {
+  struct control_message show = {.type = CONTROL_SHOW,
+                                 .backlight = backlight,
+                                 .monitor = screen->monitor,
+                                 .width = screen->width,
+                                 .height = screen->height,
+                                 .hz = screen->hz,
+                                 .width_mm = screen->width_mm,
+                                 .height_mm = screen->height_mm,
+                                 .top = screen->top,
+                                 .zoom = 100};
+  kept(TURN, &show.turn);
+  kept(ZOOM, &show.zoom);
+  kept(CUTOUT, &show.cutout);
+  return show;
+}
+
+/* Beside a monitor the phone is Android's: its touchscreen, its rotation and
+ * its keys. Only what is plugged in is the guest's. The keys are listened to,
+ * as Volume Down held is the way back there too. */
+static void input_beside(struct input *input) {
+  input_open(input, false);
+  input_watch(input);
+}
+
 /* As when the guest was shown first, with Android's UI still up. */
-static bool show_again(int screen_fd, struct input *input) {
-  struct control_message message = {.type = CONTROL_SHOW, .backlight = -1};
-  if (input_open(input, true)) {
+static bool show_again(int screen_fd, struct input *input,
+                       const struct screen_info *screen) {
+  if (screen->monitor)
+    monitor_take(screen->monitor);
+  struct control_message message = show_on(screen, -1);
+  if (screen->monitor) {
+    input_beside(input);
+  } else if (input_open(input, true)) {
     message.touch_max_x = input->max_x;
     message.touch_max_y = input->max_y;
     message.touch_pressure = input->pressure;
   }
-  send_fd(screen_fd, &message, sizeof(message), input->touch);
+  send_fd(screen_fd, &message, sizeof(message),
+          screen->monitor ? -1 : input->touch);
   send_mouse(screen_fd);
   if (input->watch >= 0)
     send_devices(screen_fd, input);
+  if (screen->monitor)
+    return false;
   rotation_hold(android_turn()); /* Android may have turned meanwhile */
   return guest_keys(screen_fd, input, false);
 }
@@ -560,26 +598,66 @@ __attribute__((format(printf, 1, 2))) static void answer(const char *format,
   printf("%.*s", (int)length + 1, text);
 }
 
-/* What `zygone takeover` asked, with its container's name or "": false when
- * nothing was, and the signal was `zygone show`. */
-static bool take_request(char *name, size_t size) {
+/* What a command that sent SIGUSR2 asked. NOTHING was answered already. */
+enum request { SHOW, SHOW_ON_PHONE, SHOW_ON_MONITOR, TAKEOVER, NOTHING };
+
+/* With the container's name that `zygone takeover` gave, or "". */
+static enum request take_request(char *name, size_t size) {
   char line[160] = "";
   FILE *file = fopen(REQUEST, "re");
   if (!file)
-    return false;
+    return SHOW;
   const bool read_one = fgets(line, sizeof(line), file) != NULL;
   fclose(file);
   unlink(REQUEST);
+  if (read_one && !strcmp(line, "phone\n"))
+    return SHOW_ON_PHONE;
+  if (read_one && !strcmp(line, "monitor\n"))
+    return SHOW_ON_MONITOR;
   if (!read_one || strncmp(line, "takeover", 8) != 0)
-    return false;
+    return SHOW;
   line[strcspn(line, "\n")] = '\0';
   if ((size_t)snprintf(name, size, "%s", line[8] == ' ' ? line + 9 : "") >=
       size) {
     /* Cut short, it would name another container, or none. */
     answer("refused: a container's name is at most %zu bytes", size - 1);
-    return false;
+    return NOTHING;
   }
-  return true;
+  return TAKEOVER;
+}
+
+/* The guest where it was asked for, without a takeover. `zygone show` alone, as
+ * the app has it: hidden, it goes back to the monitor it was moved to last if
+ * that one is plugged in, and to the phone otherwise. Shown on a monitor, it
+ * comes to the phone. Returns what to answer. */
+static const char *place(int screen_fd, struct input *input,
+                         long long *floor_until, struct screen_info *screen,
+                         bool *hidden, bool *keys, enum request asked) {
+  const long long last = kept_monitor(MONITOR),
+                  want = asked == SHOW_ON_MONITOR           ? ANY_MONITOR
+                         : asked == SHOW && *hidden && last ? last
+                                                            : 0;
+  const bool from_monitor = !*hidden && screen->monitor;
+  struct screen_info to = *screen, there;
+  if ((want || screen->monitor) && !screen_read(&to, want))
+    return "the screen's size could not be read";
+  if (asked == SHOW_ON_MONITOR && !to.monitor)
+    return "no monitor is plugged in";
+  if (to.monitor)
+    keep_monitor(MONITOR, to.monitor);
+  else if (last &&
+           (asked == SHOW_ON_PHONE || (asked == SHOW && from_monitor)) &&
+           screen_read(&there, last) && there.monitor)
+    keep_monitor(MONITOR, 0); /* by hand, and not as it is unplugged */
+  if (*hidden || to.monitor != screen->monitor) {
+    if (!*hidden)
+      hide(screen_fd, input, floor_until);
+    printf("showing the guest again\n");
+    *screen = to;
+    *keys = show_again(screen_fd, input, screen);
+    *hidden = false;
+  }
+  return SHOWN;
 }
 
 /* ColorOS's refresh rate switch, which the screen process holds while the
@@ -604,7 +682,8 @@ static enum end visit(struct daemon *d, int first) {
   struct screen_info screen;
   int pair[2];
   /* Android's UI may not have been there when the daemon started, at boot. */
-  if (!booted && (!check_ready(true) || !screen_read(&screen))) {
+  if (!booted &&
+      (!check_ready(true) || !screen_read(&screen, kept_monitor(MONITOR)))) {
     close(first);
     return END_FAILED;
   }
@@ -612,6 +691,8 @@ static enum end visit(struct daemon *d, int first) {
     rotation_release(); /* what a killed daemon left held */
   if (booted)
     screen = booted->screen;
+  if (screen.monitor)
+    monitor_take(screen.monitor);
   if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair) < 0) {
     close(first);
     return END_FAILED;
@@ -748,17 +829,24 @@ static enum end visit(struct daemon *d, int first) {
       send_mouse(pair[0]);
     } else if (signalled && info.ssi_signo == SIGUSR2) {
       char name[sizeof(d->request)];
-      const bool asked = take_request(name, sizeof(name));
-      if (hidden && (!asked || !*name)) { /* `zygone show`, or a takeover */
-        printf("showing the guest again\n");
-        keys = show_again(pair[0], &input);
-        hidden = false;
+      const enum request asked = take_request(name, sizeof(name));
+      if (asked == NOTHING)
+        continue;
+      if (asked != TAKEOVER) {
+        const char *said = ours && asked == SHOW_ON_MONITOR
+                               ? "a takeover is on the phone's own screen"
+                           : (shown || hidden) && !ours
+                               ? place(pair[0], &input, &floor_until, &screen,
+                                       &hidden, &keys, asked)
+                               : SHOWN;
+        answer("%s", shown ? said : "the desktop has no window yet");
+        continue;
       }
-      if (!asked)
-        answer(shown ? SHOWN : "the desktop has no window yet");
-      if (asked && ours) {
+      if (!ours && !*name && (hidden || screen.monitor)) /* on the phone's */
+        place(pair[0], &input, &floor_until, &screen, &hidden, &keys, TAKEOVER);
+      if (ours) {
         answer("refused: a takeover runs already");
-      } else if (asked && !*name) {
+      } else if (!*name) {
         if (takeover_allowed()) {
           answer("taking over, for the desktop that is shown");
           const int level = take_over(NULL);
@@ -780,7 +868,7 @@ static enum end visit(struct daemon *d, int first) {
         } else {
           answer("refused: it is not safe now, see " LOG);
         }
-      } else if (asked) {
+      } else {
         /* Only for the container whose desktop is shown: it restarts. */
         const pid_t init = container_pid(name);
         if (init <= 0 || ns_of(init) != d->owner.ns) {
@@ -814,8 +902,9 @@ static enum end visit(struct daemon *d, int first) {
         send_setting(pair[0], message.setting, message.value);
       continue;
     }
-    if (message.type == SCREEN_LEAVE) {
-      printf("Back to Android, from the menu\n");
+    if (message.type == SCREEN_LEAVE || message.type == SCREEN_UNPLUGGED) {
+      printf(message.type == SCREEN_LEAVE ? "Back to Android, from the menu\n"
+                                          : "the monitor is unplugged\n");
       if (ours) {
         end = END_VOLUME_DOWN; /* the same way back */
         done = true;
@@ -837,10 +926,12 @@ static enum end visit(struct daemon *d, int first) {
       shown = true;
       continue; /* only `zygone show` shows it again */
     }
-    struct control_message show = {
-        .type = CONTROL_SHOW, .backlight = booted ? booted->backlight : -1};
+    struct control_message show =
+        show_on(&screen, booted ? booted->backlight : -1);
     input_close(&input); /* a grab must never outlive its descriptor */
-    if (input_open(&input, true)) {
+    if (screen.monitor) {
+      input_beside(&input);
+    } else if (input_open(&input, true)) {
       show.touch_max_x = input.max_x;
       show.touch_max_y = input.max_y;
       show.touch_pressure = input.pressure;
@@ -849,19 +940,21 @@ static enum end visit(struct daemon *d, int first) {
                       "key to get it back with\n");
     }
     shown = true;
-    printf("showing the guest, %dx%d at %d Hz, Android turned %d\n",
-           screen.width, screen.height, screen.hz, screen.turn);
-    if (!ours)
+    printf("showing the guest%s, %dx%d at %d Hz, Android turned %d\n",
+           screen.monitor ? " on a monitor" : "", screen.width, screen.height,
+           screen.hz, screen.turn);
+    if (!ours && !screen.monitor)
       rotation_hold(android_turn()); /* the phone may have turned meanwhile */
     backlight = show.backlight;
-    if (!send_fd(pair[0], &show, sizeof(show), input.touch))
+    if (!send_fd(pair[0], &show, sizeof(show),
+                 screen.monitor ? -1 : input.touch))
       done = true;
     send_mouse(pair[0]);
     if (input.watch >= 0)
       send_devices(pair[0], &input);
     if (ours)
       input_wake_touch(&input);
-    keys = guest_keys(pair[0], &input, ours);
+    keys = !screen.monitor && guest_keys(pair[0], &input, ours);
   }
   floor_release("");
   if (asleep) {
@@ -875,6 +968,7 @@ static enum end visit(struct daemon *d, int first) {
   if (!wait_child(pid, 20))
     end_child(pid);
   give_back_refresh_rate();
+  monitor_release();
   if (!ours && end != END_TAKEOVER)
     rotation_release();
   if (ours && !booted) {
@@ -978,7 +1072,7 @@ static void takeover_end(struct daemon *d) {
 /* Android's UI stops, Clawd shows, and a container named starts, or restarts,
  * with Zygone's folder bound into it. */
 static void takeover_begin(struct daemon *d, const char *name) {
-  if (!screen_read(&d->booted.screen)) {
+  if (!screen_read(&d->booted.screen, false)) {
     answer("refused: the screen's size could not be read");
     return;
   }
@@ -1036,6 +1130,7 @@ static int serve(struct daemon *d) {
   /* Held when the phone went down with a desktop shown: given back once
    * Android's UI is up, at boot or now. Nothing connects before that. */
   rotation_release_wait(RESTORE_AT_BOOT_SECONDS);
+  monitor_release();
   long long idle_since = now_ms(), held_since = 0;
   for (bool stop = false; !stop;) {
     trim_log();
@@ -1094,7 +1189,8 @@ static int serve(struct daemon *d) {
           (info.ssi_signo != SIGUSR1 && info.ssi_signo != SIGUSR2))
         break;
       char name[sizeof(d->request)];
-      if (info.ssi_signo == SIGUSR2 && take_request(name, sizeof(name))) {
+      if (info.ssi_signo == SIGUSR2 &&
+          take_request(name, sizeof(name)) == TAKEOVER) {
         if (d->taken)
           answer("refused: a takeover runs already");
         else
@@ -1337,14 +1433,21 @@ static pid_t keep(const char *path, int number) {
   return pid;
 }
 
-int session_show(void) {
-  unlink(REQUEST); /* so the signal is read as a show */
+int session_show(const char *where) {
+  char line[16];
+  const int size = snprintf(line, sizeof(line), "%s\n", where ? where : "");
   const pid_t pid = running_pid();
   if (pid <= 0) {
     fprintf(stderr, "zygone is not running\n");
     return 1;
   }
-  return ask(pid, SHOWN, 5);
+  if (where && !write_file(REQUEST, line, (size_t)size, 0600)) {
+    perror("ask the daemon");
+    return 1;
+  }
+  if (!where)
+    unlink(REQUEST); /* so the signal is read as a show */
+  return ask(pid, SHOWN, 15);
 }
 
 int session_mouse(int percent) {

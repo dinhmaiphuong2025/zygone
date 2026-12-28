@@ -85,6 +85,16 @@ or its desktop's service.
 `journalctl -t zygone-user` says `DESKTOP_USER names no user of this container`: the name has a typo, or
 [the user](DESKTOPS.md#a-desktop-that-is-not-root) was never created.
 
+**The desktop does not come up on the monitor.** `/data/local/zygone/bin/zygone check` says `Monitor: none plugged in`
+when Android runs none: the phone has to show a picture there by itself first, and some phones ask before they do.
+If it has a size there, run `/data/local/zygone/bin/zygone show monitor`: a desktop goes there only when it is sent.
+
+**The desktop on the monitor stutters.** Pictures go by the clock of the phone's own screen. If the monitor runs at
+another rate, some are shown twice or not at all.
+
+**The monitor stays black, or keeps an old picture, after Zygone was killed.** Start the daemon again, which gives it
+back to Android, or pull the cable and put it back.
+
 **The desktop crashed a few times and stays down.** After 5 starts in a minute systemd gives up. Once the cause is
 fixed, as root in the container, here for XFCE:
 

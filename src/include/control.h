@@ -16,10 +16,11 @@
  * guest may change them. */
 enum screen_type {
   SCREEN_PICTURE,
-  SCREEN_GPU,     /* this guest program draws with the GPU */
-  SCREEN_ACTIVE,  /* a frame or a touch, at most every ACTIVE_MS */
-  SCREEN_SETTING, /* the guest asked for one through its control pipe */
-  SCREEN_LEAVE,   /* "Back to Android" in the menu */
+  SCREEN_GPU,       /* this guest program draws with the GPU */
+  SCREEN_ACTIVE,    /* a frame or a touch, at most every ACTIVE_MS */
+  SCREEN_SETTING,   /* the guest asked for one through its control pipe */
+  SCREEN_LEAVE,     /* "Back to Android" in the menu */
+  SCREEN_UNPLUGGED, /* the monitor the guest is shown on is gone */
 };
 
 /* InputDispatcher pokes the power HAL no more often for Android's own touches.
@@ -82,6 +83,8 @@ struct pen {
 
 struct control_message {
   int32_t type;
+  int32_t width, height, hz, width_mm, height_mm, top; /* SHOW: the screen */
+  int64_t monitor;   /* SHOW: its id, or 0 for the phone's own */
   int32_t backlight; /* SHOW, WAKE: 0 to 255, or -1 to leave it alone */
   int32_t touch_max_x, touch_max_y; /* SHOW */
   int32_t touch_pressure;           /* SHOW: it has ABS_MT_PRESSURE */
@@ -91,12 +94,12 @@ struct control_message {
   int32_t speed;                    /* MOUSE: in percent */
   int32_t louder;                   /* VOLUME: 1 or -1 */
   int32_t pin;                      /* PIN: 1 to hold it, 0 to put it back */
-  int32_t cutout;                   /* CUTOUT: 1 under the camera too, or 0 */
-  int32_t pid;                      /* GPU */
-  int32_t empty_ms;                 /* EMPTY */
-  int32_t touchpad;                 /* TOUCHPAD: 1 or 0 */
-  int32_t turn;                     /* TURN: 0, 90, 180 or 270, clockwise */
-  int32_t zoom;                     /* ZOOM: percent, ZOOM_LEAST to ZOOM_MOST */
+  int32_t cutout;   /* CUTOUT, SHOW: 1 under the camera too, or 0 */
+  int32_t pid;      /* GPU */
+  int32_t empty_ms; /* EMPTY */
+  int32_t touchpad; /* TOUCHPAD: 1 or 0 */
+  int32_t turn;     /* TURN, SHOW: 0, 90, 180 or 270, clockwise */
+  int32_t zoom;     /* ZOOM, SHOW: percent, ZOOM_LEAST to ZOOM_MOST */
   int32_t
       button; /* BUTTON: how far down, 0 to 999, and 1000 more on the right */
 };

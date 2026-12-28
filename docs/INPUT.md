@@ -106,6 +106,13 @@ where the pointer is.
 Plug it in, before or while the desktop runs. Zygone takes it until the visit ends. The layout is US; the
 desktop can set its own on top.
 
+## On a monitor
+
+With the desktop [on a monitor](USAGE.md#show) the touchscreen and the volume keys stay Android's, and the desktop
+gets what is plugged in: a mouse, a keyboard, through a hub if the phone has one port. Bluetooth ones too: Zygone
+takes every mouse and keyboard that Linux shows it, so Android has none of them until the desktop is hidden. Volume
+Down held for 5 seconds hides the desktop there too.
+
 ## The phone's own keys
 
 | Key | Android's UI on | During a takeover |

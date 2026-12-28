@@ -660,7 +660,7 @@ void menu_destroy(struct server *server) {
 }
 
 void server_brightness(struct server *server, int percent) {
-  if (percent < 1 || percent > 100 || percent == server->menu.brightness)
+  if (percent < 0 || percent > 100 || percent == server->menu.brightness)
     return;
   server->menu.brightness = percent;
   if (server->menu.open)

@@ -38,8 +38,10 @@ static void usage(FILE *to) {
       "                            bound in\n"
       "  clawd [SECONDS]           Show Clawd, the test program, 30 seconds "
       "at first\n"
-      "  show                      Show the desktop again after Back to "
-      "Android\n"
+      "  show [phone|monitor]      Show the desktop again after Back to "
+      "Android, or\n"
+      "                            move it to a monitor that is plugged in, "
+      "and back\n"
       "  stop                      End the daemon, and a takeover with it\n"
       "  status                    Say whether the daemon runs, and where its "
       "log is\n"
@@ -120,9 +122,9 @@ int main(int argc, char **argv) {
              mouse = !strcmp(command, "mouse"),
              touchpad = !strcmp(command, "touchpad"),
              rotate = !strcmp(command, "rotate"),
-             scale = !strcmp(command, "scale");
+             scale = !strcmp(command, "scale"), show = !strcmp(command, "show");
   if (optind < argc ||
-      (extra && !clawd && !mouse && !touchpad && !rotate && !scale)) {
+      (extra && !clawd && !mouse && !touchpad && !rotate && !scale && !show)) {
     cli_error("Too many arguments for '%s'. Run 'zygone help' for usage.",
               command);
     return 2;
@@ -160,6 +162,11 @@ int main(int argc, char **argv) {
     cli_error("scale needs a percent, from %d to %d", ZOOM_LEAST, ZOOM_MOST);
     return 2;
   }
+  if (show && extra && strcmp(extra, "phone") != 0 &&
+      strcmp(extra, "monitor") != 0) {
+    cli_error("show takes phone or monitor, or nothing");
+    return 2;
+  }
   if (clawd && extra && atoi(extra) < 1) {
     cli_error("clawd's seconds must be a number, 1 or more");
     return 2;
@@ -184,8 +191,8 @@ int main(int argc, char **argv) {
     return session_stop();
   if (!strcmp(command, "status"))
     return session_status();
-  if (!strcmp(command, "show"))
-    return session_show();
+  if (show)
+    return session_show(extra);
   if (mouse)
     return session_mouse(atoi(extra));
   if (touchpad)

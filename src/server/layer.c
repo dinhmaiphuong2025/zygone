@@ -670,17 +670,27 @@ static void completed(void *context, ASurfaceTransactionStats *stats) {
 
 /* Behind the pictures, for the line next to the camera and for where a
  * picture ends a pixel short. Once: the window keeps it. */
+static bool blackened;
 static bool black(void) {
-  static bool done;
   ANativeWindow_Buffer buffer;
-  if (done)
+  if (blackened)
     return true;
   if (ANativeWindow_lock(window, &buffer, NULL) != 0)
     return false;
   uint32_t *pixels = buffer.bits;
   for (size_t i = 0; i < (size_t)buffer.stride * (size_t)buffer.height; i++)
     pixels[i] = 0xff000000u;
-  return done = ANativeWindow_unlockAndPost(window) == 0;
+  return blackened = ANativeWindow_unlockAndPost(window) == 0;
+}
+
+void layer_size(int width, int height) {
+  ANativeWindow_setBuffersGeometry(window, width, height,
+                                   WINDOW_FORMAT_RGBA_8888);
+  if (!blackened)
+    return;
+  blackened = false;
+  if (!black())
+    LOGE("the pictures are cut to the size of the screen before");
 }
 
 /* Android shows the newest picture it has when a refresh starts, and one that

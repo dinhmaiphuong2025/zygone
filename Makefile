@@ -411,11 +411,14 @@ $(OUT)/host/owner: $(call our,host,src/session/owner.c tests/owner.c)
 $(OUT)/host/daemon: $(call our,host,src/session/owner.c tests/daemon.c)
 	$(CC_host) $(CFLAGS) $^ -o $@
 
+$(OUT)/host/monitor: $(call our,host,src/core/proc.c tests/monitor.c)
+	$(CC_host) $(CFLAGS) $^ -o $@
+
 $(OUT)/host/keys: $(call our,host,src/input/input.c tests/keys.c)
 	$(CC_host) $(CFLAGS) $^ -o $@
 
 .PHONY: host
-host: $(addprefix $(OUT)/host/,fake-panel clawd hostile scaled ahead clipboard render floor glyphs kept show owner daemon keys virgl-server)
+host: $(addprefix $(OUT)/host/,fake-panel clawd hostile scaled ahead clipboard render floor glyphs kept show owner daemon monitor keys virgl-server)
 
 # For a phone, never released: a client whose picture is in a dma-heap's memory
 $(OUT)/phone/heap-client: $(call our,static64,tests/heap_client.c) $(call ext,static64,$(CLIENT_LIB))

@@ -227,6 +227,40 @@ own setting and its brightness controller does not undo it; during a takeover st
 area is a setting like zoom: `zygone` keeps it in `cutout`, passes it at start, and `CONTROL_CUTOUT` makes
 `panel_camera()` give the glass the camera's lines or take them back, followed by the same resize a zoom makes.
 
+### On a monitor
+
+With `zygone show monitor` the guest's layer goes on a monitor, and Android keeps the phone's panel. There is one
+way for every phone, the one Android's own `DisplayManagerService` uses. `dumpsys display` has a line for each
+display it runs, with a type: `EXTERNAL`, or `HDMI` on Android 10. `screen_read()` takes the first of those, with
+SurfaceFlinger's id for it and the mode it runs at. What Android draws there says nothing about the size: up to
+Android 13, and on a phone that only mirrors, it is the phone's picture, upright in the middle.
+
+Each display shows one layer stack, a number, and a projection says which part of it goes where. `Monitor.java` gives
+the monitor a stack of Zygone's own, `0x5a47`, with nothing in it but the guest's layer, dot for dot, through
+`setDisplayLayerStack()` and `setDisplayProjection()` of `SurfaceControl.Transaction`. Both are the same in AOSP from
+Android 10 to 17. So Android's mirror is not scaled, covered or stopped: the monitor looks at something else, and
+Android does not know. That has two ends:
+
+- **Android writes its own again** when something changes there, such as a phone that turns while it is mirrored.
+  `Monitor.watch()` hears of each change from `DisplayManager` and writes Zygone's over it, and does so every two
+  seconds too, for what a phone maker's own display code may do without telling. When the monitor's id has no display
+  any more the cable is out: `SCREEN_UNPLUGGED`, which does what Back to Android does.
+- **Android would never give it back by itself,** since it writes only what changed by its own count. `dumpsys display`
+  prints that count, so `monitor_release()` has it written as it is there, from a process of its own: a stack stays
+  when whoever set it is gone. The file `on-monitor` tells the next daemon of one that was killed meanwhile.
+
+A window of Android's own, such as a `Presentation`, was the other way. The window manager refuses one from a process
+that the activity manager did not start, which the screen process is.
+
+The guest moves while it runs: hidden as for Back to Android, then `CONTROL_SHOW` with the other screen's id and size,
+and its windows are told. `layer_size()` gives the layer a new black picture behind the others, since Android cuts
+them to it. The id is made of the monitor's EDID and the port, so the file `monitor` knows it again.
+
+`zygone` takes no touchscreen, no volume key and no hold on the rotation for a monitor, only the mice and keyboards.
+Android's density for one is a television's, so the size in millimetres comes from what the monitor says of itself,
+and is 96 dots an inch where that is missing or makes no sense. The pictures still go by the clock of the phone's own
+panel, `AChoreographer`'s.
+
 A takeover that began during a visit and ends on Volume Down is followed by 5 seconds in which nobody can
 connect, so a desktop that restarts itself does not take the panel right back.
 

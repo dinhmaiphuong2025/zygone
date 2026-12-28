@@ -152,16 +152,47 @@ static void active(void *data, bool touch) {
   }
 }
 
-/* Calls one of Screen's static methods. Without it nobody could see the panel,
- * so a failure ends the visit. */
-static void call(struct screen *screen, jmethodID method, jint value) {
-  (*screen->env)
-      ->CallStaticVoidMethod(screen->env, screen->java, method, value);
+/* After a call of one of Screen's static methods. Without it nobody could see
+ * the panel, so a failure ends the visit. */
+static void called(struct screen *screen) {
   if ((*screen->env)->ExceptionCheck(screen->env)) {
     (*screen->env)->ExceptionDescribe(screen->env);
     (*screen->env)->ExceptionClear(screen->env);
     server_stop(screen->server);
   }
+}
+
+static void call(struct screen *screen, jmethodID method, jint value) {
+  (*screen->env)
+      ->CallStaticVoidMethod(screen->env, screen->java, method, value);
+  called(screen);
+}
+
+/* The guest may be shown on another screen than before. */
+static void show(struct screen *screen, const struct control_message *m) {
+  struct panel *panel = &screen->panel;
+  const bool another = m->width != panel->glass.width ||
+                       m->height != panel->glass.height + panel->top ||
+                       m->hz != panel->hz;
+  if (another) {
+    panel->glass.width = m->width;
+    panel->glass.height = m->height;
+    panel->glass.width_mm = m->width_mm;
+    panel->glass.height_mm = m->height_mm;
+    panel->hz = m->hz;
+    panel->camera = m->top;
+    panel->top = 0;
+    panel_camera(panel, m->cutout != 0 || m->top <= 0);
+    layer_view(panel, m->turn, m->zoom);
+    server_resized(screen->server);
+  }
+  (*screen->env)
+      ->CallStaticVoidMethod(screen->env, screen->java, screen->show,
+                             m->backlight, (jlong)m->monitor, m->width,
+                             m->height);
+  called(screen);
+  if (another)
+    layer_size(m->width, m->height);
 }
 
 /* One message of zygone's, false when none waits. */
@@ -195,7 +226,7 @@ static bool obey(int control_fd, struct screen *screen) {
         !server_add_touch(screen->server, fd, message.touch_max_x,
                           message.touch_max_y, message.touch_pressure))
       close(fd);
-    call(screen, screen->show, message.backlight);
+    show(screen, &message);
     brightness(screen, 0);
     server_show(screen->server);
     break;
@@ -325,6 +356,14 @@ static bool vsync_init(struct panel *panel) {
   return choreographer != NULL;
 }
 
+JNIEXPORT void JNICALL Java_zygone_Screen_unplugged(JNIEnv *env, jclass java,
+                                                    jint control_fd) {
+  (void)env;
+  (void)java;
+  tell(&(const struct screen){.control_fd = control_fd},
+       (struct screen_message){.type = SCREEN_UNPLUGGED});
+}
+
 JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
     JNIEnv *env, jclass java, jobject surface, jint listen_fd, jint control_fd,
     jint width, jint height, jint hz, jint width_mm, jint height_mm,
@@ -343,7 +382,7 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
       .control_fd = control_fd,
       .env = env,
       .java = java,
-      .show = (*env)->GetStaticMethodID(env, java, "show", "(I)V"),
+      .show = (*env)->GetStaticMethodID(env, java, "show", "(IJII)V"),
       .hide = (*env)->GetStaticMethodID(env, java, "hide", "()V"),
       .power = (*env)->GetStaticMethodID(env, java, "power", "(I)V"),
       .pin = (*env)->GetStaticMethodID(env, java, "pin", "(I)V"),

@@ -66,10 +66,20 @@ bool payload_unpack(void) { return true; }
 bool check_ready(bool screen) { return true; }
 void cli_error(const char *format, ...) {}
 int clawd_run(const char *path, int seconds, const char *status) { return 0; }
-bool screen_read(struct screen_info *screen) {
-  *screen = (struct screen_info){1080, 2340, 90, 70, 150, 0, 0};
+/* 5 while a monitor is plugged in, and the one kept as the last */
+static long long *plugged, *last;
+bool screen_read(struct screen_info *screen, long long monitor) {
+  *screen = *plugged && (monitor == ANY_MONITOR || monitor == *plugged)
+                ? (struct screen_info){1920, 1080, 60, 530, 300, 0, 0, *plugged}
+                : (struct screen_info){1080, 2340, 90, 70, 150, 0, 0, 0};
   return true;
 }
+static long long taken;
+void monitor_take(long long monitor) { taken = monitor; }
+long long on_monitor(void) { return taken; }
+void monitor_release(void) { taken = 0; }
+long long kept_monitor(const char *path) { return *last; }
+void keep_monitor(const char *path, long long monitor) { *last = monitor; }
 int android_turn(void) { return 0; }
 void rotation_hold(int turn) {}
 bool rotation_release(void) { return true; }
@@ -86,6 +96,7 @@ pid_t container_pid(const char *name) { return -1; }
 bool container_start(const char *name) { return true; }
 void container_stop(const char *name) {}
 bool input_open(struct input *input, bool grab) { return false; }
+void input_watch(struct input *input) {}
 void input_wake_touch(const struct input *input) {}
 void input_close(struct input *input) {}
 bool input_take_keys(struct input *input) { return true; }
@@ -476,6 +487,78 @@ static bool next_client(void) {
   return served(next, 10000) && poll(&end, 1, 1000) == 0;
 }
 
+/* The next time that the guest is shown is there, with that screen's own turn.
+ */
+static bool shows(long long monitor, int width, int turn) {
+  struct control_message message;
+  while (hears(&message))
+    if (message.type == CONTROL_SHOW)
+      return message.monitor == monitor && message.width == width &&
+             message.turn == turn;
+  return false;
+}
+static bool hides(void) {
+  struct control_message message;
+  while (hears(&message))
+    if (message.type == CONTROL_HIDE)
+      return true;
+  return false;
+}
+static bool show_on_the(const char *where) { /* `zygone show`, "" as the app */
+  return (*where ? write_file(REQUEST, where, strlen(where), 0600)
+                 : unlink(REQUEST) == 0 || errno == ENOENT) &&
+         kill(getppid(), SIGUSR2) == 0;
+}
+static bool leaves(int type) {
+  says((struct screen_message){.type = type});
+  return hides();
+}
+static void moves(void) {
+  says((struct screen_message){.type = SCREEN_PICTURE});
+  *said = shows(0, 1080, 90);
+  *said = *said && show_on_the("monitor\n"); /* there is none: it stays */
+  usleep(300000);
+  *plugged = 5;
+  *said = *said && show_on_the("monitor\n") && hides() && shows(5, 1920, 0) &&
+          *last == 5;
+  *plugged = 0;
+  *said = *said && leaves(SCREEN_UNPLUGGED) && show_on_the("") &&
+          shows(0, 1080, 90) && *last == 5;
+  *plugged = 5; /* back in: it stays on the phone until it is moved */
+  *said = *said && show_on_the("monitor\n") && hides() && shows(5, 1920, 0) &&
+          leaves(SCREEN_LEAVE) && show_on_the("") && shows(5, 1920, 0);
+  *said = *said && show_on_the("") && hides() && shows(0, 1080, 90) &&
+          leaves(SCREEN_LEAVE) && show_on_the("") && shows(0, 1080, 90) &&
+          *last == 0;
+}
+static bool moved(void) {
+  return keep_number(TURN, 90) && visited(moves) == END_GUEST && *said &&
+         !taken;
+}
+static void starts_there(void) {
+  says((struct screen_message){.type = SCREEN_PICTURE});
+  *said = shows(5, 1920, 0) && show_on_the("phone\n") && hides() &&
+          shows(0, 1080, 90) && *last == 0;
+}
+static bool remembered(void) {
+  *plugged = *last = 5;
+  return visited(starts_there) == END_GUEST && *said;
+}
+/* A takeover stops what runs the monitor: the desktop comes to the phone. */
+static void takeover_there(void) {
+  struct control_message message;
+  says((struct screen_message){.type = SCREEN_PICTURE});
+  if (!shows(5, 1920, 0) || !show_on_the("takeover\n") || !hides() ||
+      !shows(0, 1080, 90))
+    return;
+  while (!*said && hears(&message))
+    *said = message.type == CONTROL_EMPTY && *last == 5;
+}
+static bool taken_from_monitor(void) {
+  *plugged = *last = 5;
+  return visited(takeover_there) == END_GUEST && *said;
+}
+
 static const struct {
   const char *name;
   bool (*passes)(void);
@@ -497,6 +580,11 @@ static const struct {
      folder_in_the_way},
     {"a takeover of a desktop that is shown gives it time to restart",
      time_to_restart},
+    {"a desktop moves to a monitor and back, also when that is unplugged",
+     moved},
+    {"the next one starts on the monitor it was moved to last", remembered},
+    {"a takeover of a desktop on a monitor brings it to the phone first",
+     taken_from_monitor},
     {"400 clients at its start wait for it, and none is lost", crowd},
     {"a client's file of a device is found, and no other is taken", borrows},
     {"one program more than VirGL has servers waits, and all end with it",
@@ -511,11 +599,14 @@ int main(int argc, char **argv) {
   if (argc != 2 || (mkdir(argv[1], 0755) < 0 && errno != EEXIST) ||
       chdir(argv[1]) < 0)
     return 2;
-  said = mmap(NULL, sizeof(*said), PROT_READ | PROT_WRITE,
-              MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+  said = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS,
+              -1, 0);
+  plugged = (long long *)said + 1;
+  last = plugged + 1;
   for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
     int status = 0;
     *said = 0;
+    *plugged = *last = 0;
     const pid_t pid = fork();
     if (pid == 0) {
       setpgid(0, 0); /* so that what it started goes with it */

@@ -29,6 +29,8 @@ public final class Screen {
     private static PowerManager.WakeLock awake;
     private static int backlight = -1; // 0 to 255 while the panel is ours, else -1: Android's UI runs
     private static int width, height; // the panel's own way up
+    private static long monitor; // the one the guest is shown on, 0 for the phone's own panel
+    private static int controlFd;
     private static int androidTurn; // how far Android has turned the panel clockwise, 0 to 270
     // Held for as long as we are: a proxy that the garbage collector takes away takes its linkToDeath() along.
     private static IBinder flinger, windows;
@@ -40,6 +42,7 @@ public final class Screen {
             n[i] = Integer.parseInt(args[i]);
         System.load(args[0]);
         leaveWithSurfaceFlinger();
+        controlFd = n[2];
         width = n[3];
         height = n[4];
         androidTurn = n[15];
@@ -82,7 +85,7 @@ public final class Screen {
      */
     private static void turnBack(SurfaceControl.Transaction t) throws ReflectiveOperationException {
         Matrix matrix = new Matrix();
-        matrix.setRotate(-androidTurn);
+        matrix.setRotate(monitor == 0 ? -androidTurn : 0); // Android turns nothing on Zygone's own stack
         RectF covered = new RectF(0, 0, width, height);
         matrix.mapRect(covered);
         matrix.postTranslate(-covered.left, -covered.top);
@@ -168,23 +171,41 @@ public final class Screen {
                                         int hz, int widthMm, int heightMm, int emptyMs, int top, int speakerFd,
                                         int turn, int zoom, int settingsFd, int cutout);
 
+    /** To zygone, from any thread. */
+    private static native void unplugged(int controlFd);
+
     /**
      * Called by serve() when the panel is ours. backlight is 0 to 255, or -1 when Android's UI still
-     * runs and takes care of it.
+     * runs and takes care of it. The rest is which panel: another one than before, if it was hidden meanwhile.
      */
-    private static void show(int backlight) throws Exception {
+    private static void show(int backlight, long monitor, int width, int height) throws Exception {
         Screen.backlight = backlight;
         SurfaceControl.Transaction t = new SurfaceControl.Transaction();
+        if (monitor != 0 && !Monitor.take(t, monitor, width, height)) {
+            unplugged(controlFd);
+            return;
+        }
         // Hidden API: a layer with no parent has to be put on a display's layer stack. 0 is the built-in one.
         SurfaceControl.Transaction.class.getMethod("setLayerStack", SurfaceControl.class, int.class)
-                .invoke(t, layer, 0);
+                .invoke(t, layer, monitor == 0 ? 0 : Monitor.STACK);
+        boolean resized;
         synchronized (Screen.class) {
+            Screen.monitor = monitor;
+            resized = width != Screen.width || height != Screen.height;
+            Screen.width = width;
+            Screen.height = height;
             turnBack(t);
         }
-        t.setLayer(layer, Integer.MAX_VALUE - 1).setVisibility(layer, true).apply();
+        if (resized)
+            t.setBufferSize(layer, width, height);
+        t.setLayer(layer, Integer.MAX_VALUE - 1).setVisibility(layer, true);
+        // Hidden API: waits until SurfaceFlinger has the size. A picture of another one that came first is dropped.
+        SurfaceControl.Transaction.class.getMethod("apply", boolean.class).invoke(t, resized);
         Power.holdRefreshRate(true);
         if (backlight < 0) {
             stayAwake();
+            if (monitor != 0)
+                Monitor.watch(context, () -> unplugged(controlFd));
             return;
         }
         String way = Backlight.set(backlight);
@@ -193,6 +214,7 @@ public final class Screen {
 
     /** Called by serve() when Android's UI shows again over a guest that stays: only with Android's UI up. */
     private static void hide() {
+        Monitor.leave(); // zygone gives it back
         new SurfaceControl.Transaction().setVisibility(layer, false).apply();
         Power.holdRefreshRate(false);
         try {
@@ -226,6 +248,8 @@ public final class Screen {
      * Percent is on Android's own slider's curve, so a step looks as large at both ends.
      */
     private static int brightness(int percent) {
+        if (monitor != 0)
+            return 0; // it has buttons of its own
         try {
             if (backlight < 0) {
                 Object display = displayManager();
@@ -348,7 +372,12 @@ public final class Screen {
         Power.interaction();
     }
 
-    /** Android gets no touches while the guest is shown, and would turn the panel off. */
+    private static Context context; // the system's: there is no app
+
+    /**
+     * Android gets no touches while the guest is shown, and would turn the panel off, and by its defaults a
+     * monitor with it.
+     */
     @SuppressWarnings("deprecation") // the replacement is a window flag, and there is no window
     private static void stayAwake() {
         try {
@@ -359,7 +388,7 @@ public final class Screen {
             Looper.prepareMainLooper();
             Class<?> thread = Class.forName("android.app.ActivityThread");
             Object main = thread.getMethod("systemMain").invoke(null);
-            Context context = (Context) thread.getMethod("getSystemContext").invoke(main);
+            context = (Context) thread.getMethod("getSystemContext").invoke(main);
             awake = ((PowerManager) context.getSystemService(Context.POWER_SERVICE)).newWakeLock(
                     PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "zygone:screen");
             awake.acquire(); // until this process ends, or hide()

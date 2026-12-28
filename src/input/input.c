@@ -146,6 +146,12 @@ static void path_of(int i, char path[32]) {
   snprintf(path, 32, "/dev/input/event%d", i < 32 ? i : i - 32 + 256);
 }
 
+void input_watch(struct input *input) {
+  input->watch = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+  inotify_add_watch(input->watch, "/dev/input",
+                    IN_CREATE | IN_ATTRIB | IN_DELETE);
+}
+
 bool input_open(struct input *input, bool grab) {
   *input = (struct input){.touch = -1, .watch = -1};
   no_clones(input);
@@ -182,11 +188,8 @@ bool input_open(struct input *input, bool grab) {
   }
   /* Never take anything when there would be no key to get it back with. A phone
    * whose touchscreen is broken has its mouse still. */
-  if (grab && volume_down) {
-    input->watch = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
-    inotify_add_watch(input->watch, "/dev/input",
-                      IN_CREATE | IN_ATTRIB | IN_DELETE);
-  }
+  if (grab && volume_down)
+    input_watch(input);
   if (input->touch < 0 || !volume_down ||
       (grab && ioctl(input->touch, EVIOCGRAB, 1) < 0)) {
     if (input->touch >= 0)
