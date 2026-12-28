@@ -645,18 +645,24 @@ static void *adopt(struct panel *panel, int fd, bool whole, int width,
   return made;
 }
 
-/* On a thread of Android's. The picture before is free once its fence is. */
-static void completed(void *context, ASurfaceTransactionStats *stats) {
-  (void)context;
+/* On a thread of Android's. The pictures before are free once their fences are.
+ * Only the layers that Android names: asked about another one it ends us, and a
+ * busy Android 10 names none now and then. */
+static void wait_before(ASurfaceTransactionStats *stats) {
   ASurfaceControl **layers = NULL;
   size_t count = 0;
   ASurfaceTransactionStats_getASurfaceControls(stats, &layers, &count);
-  /* Every layer of show()'s: the guest's pictures, and our own pixels, which
-   * it only hides and so has none to give back. */
   for (size_t i = 0; i < count; i++)
     wait_fence(
         ASurfaceTransactionStats_getPreviousReleaseFenceFd(stats, layers[i]));
   ASurfaceTransactionStats_releaseASurfaceControls(layers);
+}
+
+/* Every layer of show()'s: the guest's pictures, and our own pixels, which it
+ * only hides and so has none to give back. */
+static void completed(void *context, ASurfaceTransactionStats *stats) {
+  (void)context;
+  wait_before(stats);
   const char done = 1;
   if (write(released_write, &done, 1) != 1)
     LOGE("a picture is never given back");
@@ -1179,8 +1185,7 @@ static int given = -1; /* the last one Android got */
  * the set it is of: one of an old set is not ours to draw into any more. */
 static void posted_done(void *context, ASurfaceTransactionStats *stats) {
   const uintptr_t before = (uintptr_t)context;
-  wait_fence(
-      ASurfaceTransactionStats_getPreviousReleaseFenceFd(stats, pixels_layer));
+  wait_before(stats);
   if (before == NONE_BEFORE)
     return;
   pthread_mutex_lock(&ring_mutex);
@@ -1279,8 +1284,7 @@ static struct overlay {
 static void overlay_done(void *context, ASurfaceTransactionStats *stats) {
   const uintptr_t before = (uintptr_t)context, which = before / RING_SIZE;
   struct overlay *o = &overlays[which % OVERLAYS];
-  wait_fence(
-      ASurfaceTransactionStats_getPreviousReleaseFenceFd(stats, o->layer));
+  wait_before(stats);
   pthread_mutex_lock(&ring_mutex);
   if (which / OVERLAYS == SET_NUMBER(o->set))
     ring_back(&o->ring, (int)(before % RING_SIZE));
