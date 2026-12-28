@@ -522,7 +522,7 @@ frames that exist. In `menu.c` and `menu.h`:
 > came the day after, with the keyboard's row (`osk.md`). Part 2's Android tab is gone: its button is the list's
 > Return. Its first two attempts, a second tab row and a taller More card, are in the canvas's history.
 >
-> Since 28 December there is an Orientation row between the camera's and Brightness: "Orientation" from x 44, then
+> Since 28 December there is a switch, Auto-rotate, under the camera's, and an Orientation row under that: "Orientation" from x 44, then
 > four keys 40u x 28u, radius 14u, centres (144 + 44 x i, 24), with 0, 90, 180 and 270 at 12u. On: INK with black.
 > Left out: KEY with LABEL. Hit zones 44u x 48u. The last one that is on is not a target.
 

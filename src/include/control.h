@@ -23,6 +23,7 @@ enum screen_type {
   SCREEN_UNPLUGGED, /* the monitor the guest is shown on is gone */
   SCREEN_MENU,      /* it opened: is a monitor plugged in? CONTROL_MONITOR */
   SCREEN_MOVE,      /* "Move" in the menu: to the other screen */
+  SCREEN_TILT,      /* auto-rotate: the phone was turned, to value */
 };
 
 /* InputDispatcher pokes the power HAL no more often for Android's own touches.
@@ -44,9 +45,9 @@ struct screen_message {
   int32_t type;
   int32_t pid;     /* GPU */
   int32_t setting; /* SETTING: CONTROL_MOUSE, _TOUCHPAD, _TURN, _ZOOM,
-                      _BUTTON, _CUTOUT or _TURNS, from the control pipe or the
-                      menu */
-  int32_t value;   /* SETTING: in that one's own field's range */
+                      _BUTTON, _CUTOUT, _TURNS or _AUTO, from the control pipe
+                      or the menu */
+  int32_t value;   /* SETTING: in that one's own field's range. TILT: as TURN */
 };
 
 enum control_type {
@@ -72,6 +73,7 @@ enum control_type {
   CONTROL_BRIGHTNESS, /* never sent: a setting the screen process makes
                          itself, in percent */
   CONTROL_TURNS,      /* which orientations the menu's arrows leave out */
+  CONTROL_AUTO,       /* the picture turns with the phone, or not */
 };
 
 /* A real touchpad: where its axes begin and how long they are, in its own
@@ -111,6 +113,7 @@ struct control_message {
   int32_t zoom;     /* ZOOM, SHOW: percent, ZOOM_LEAST to ZOOM_MOST */
   int32_t barred;   /* TURNS: a bit for each one left out, 1 for 0, 2 for 90, 4
                        for 180, 8 for 270. Never all: below TURNS_ALL */
+  int32_t follow;   /* AUTO: 1 or 0 */
   int32_t
       button; /* BUTTON: how far down, 0 to 999, and 1000 more on the right */
 };

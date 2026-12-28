@@ -83,6 +83,8 @@ static void setting(void *data, int kind, int value) {
     server.panel->top = value ? 0 : server.panel->camera;
   else if (kind == CONTROL_TURNS)
     server_turns(&server, value);
+  else if (kind == CONTROL_AUTO)
+    server_auto(&server, value);
   else if (kind == CONTROL_TURN)
     server.panel->turn = value;
   menu_draw(&server);
@@ -202,7 +204,7 @@ static void tap(int tab, double x, double y) {
   double bx, by, cx, cy;
   server.menu.open = true;
   server.menu.tab = tab;
-  server.menu.scroll = MENU_ROW_H; /* the second to the fourth row show */
+  server.menu.scroll = 2 * MENU_ROW_H; /* the third to the fifth row show */
   menu_button_at(server.panel->width, server.panel->height, 0, 0, 0, &bx, &by);
   menu_card_at(server.panel->width, server.panel->height, bx, by, &cx, &cy);
   menu_wants(&server, cx + x * u, cy + y * u);

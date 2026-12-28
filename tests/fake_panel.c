@@ -149,6 +149,8 @@ static void setting(void *data, int kind, int value) {
     server_touchpad(server, value);
   if (kind == CONTROL_TURN)
     view(panel, value, panel->zoom);
+  if (kind == CONTROL_AUTO)
+    server_auto(server, value);
   if (kind == CONTROL_TURNS)
     server_turns(server, value);
   if (kind == CONTROL_ZOOM)

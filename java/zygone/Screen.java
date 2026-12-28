@@ -225,6 +225,17 @@ public final class Screen {
         }
     }
 
+    /** Called for auto-rotate: whether Android's sensor service is there, system_server's or, in a takeover, ours. */
+    private static boolean sensors() {
+        try {
+            return Class.forName("android.os.ServiceManager").getMethod("checkService", String.class)
+                    .invoke(null, "sensorservice") != null;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            System.err.println("no auto-rotate: " + e);
+            return false;
+        }
+    }
+
     /** Called by serve() for the power key, while Android's UI is gone. -1 is off, else the backlight. */
     private static void power(int backlight) {
         if (backlight < 0)

@@ -35,6 +35,7 @@
  * its own, as what suits a phone in the hand does not suit it. */
 #define TURN (on_monitor() ? ZG_DIR "/turn-monitor" : ZG_DIR "/turn")
 #define ZOOM (on_monitor() ? ZG_DIR "/zoom-monitor" : ZG_DIR "/zoom")
+#define AUTO ZG_DIR "/auto"       /* 1: it turns with the phone */
 #define TURNS ZG_DIR "/turns"     /* those the arrows leave out, as bits */
 #define MONITOR ZG_DIR "/monitor" /* the one the guest was moved to last */
 #define BUTTON ZG_DIR "/button"   /* where the menu's button was put */
@@ -123,6 +124,7 @@ static bool keep_setting(int kind, int value) {
       : kind == CONTROL_TOUCHPAD && (value == 0 || value == 1) ? TOUCHPAD
       : kind == CONTROL_TURN && value >= 0 && value < 360 && value % 90 == 0
           ? TURN
+      : kind == CONTROL_AUTO && (value == 0 || value == 1)       ? AUTO
       : kind == CONTROL_TURNS && value >= 0 && value < TURNS_ALL ? TURNS
       : kind == CONTROL_ZOOM && value >= ZOOM_LEAST && value <= ZOOM_MOST ? ZOOM
       : kind == CONTROL_BUTTON && value >= 0 && value < 2000 ? BUTTON
@@ -201,13 +203,14 @@ static void power(int screen_fd, bool on, int backlight) {
   send_fd(screen_fd, &message, sizeof(message), -1);
 }
 
-/* What `zygone mouse`, `touchpad`, `rotate`, `orientations` and `scale` kept.
- */
+/* What `zygone mouse`, `touchpad`, `rotate`, `auto-rotate`, `orientations` and
+ * `scale` kept. */
 static void send_mouse(int screen_fd) {
   struct control_message speed = {.type = CONTROL_MOUSE},
                          pad = {.type = CONTROL_TOUCHPAD},
                          turn = {.type = CONTROL_TURN},
                          turns = {.type = CONTROL_TURNS},
+                         follow = {.type = CONTROL_AUTO},
                          zoom = {.type = CONTROL_ZOOM},
                          button = {.type = CONTROL_BUTTON},
                          cutout = {.type = CONTROL_CUTOUT};
@@ -217,6 +220,8 @@ static void send_mouse(int screen_fd) {
     send_fd(screen_fd, &pad, sizeof(pad), -1);
   if (kept(TURN, &turn.turn))
     send_fd(screen_fd, &turn, sizeof(turn), -1);
+  if (kept(AUTO, &follow.follow))
+    send_fd(screen_fd, &follow, sizeof(follow), -1);
   if (kept(TURNS, &turns.barred))
     send_fd(screen_fd, &turns, sizeof(turns), -1);
   if (kept(ZOOM, &zoom.zoom))
@@ -235,10 +240,27 @@ static void send_setting(int screen_fd, int kind, int value) {
                                           .touchpad = value,
                                           .turn = value,
                                           .barred = value,
+                                          .follow = value,
                                           .zoom = value,
                                           .button = value,
                                           .cutout = value};
   send_fd(screen_fd, &message, sizeof(message), -1);
+}
+
+static bool auto_rotates(void) {
+  int32_t on = 0;
+  return kept(AUTO, &on) && on == 1;
+}
+
+/* The phone was turned: the picture goes along, to one that is not left out. */
+static void tilted(int screen_fd, int turn) {
+  int32_t now = 0, barred = 0;
+  kept(TURN, &now);
+  kept(TURNS, &barred);
+  if (!on_monitor() && auto_rotates() && turn != now && turn >= 0 &&
+      turn < 360 && !(barred >> turn / 90 & 1) &&
+      keep_setting(CONTROL_TURN, turn))
+    send_setting(screen_fd, CONTROL_TURN, turn);
 }
 
 static void send_devices(int screen_fd, struct input *input) {
@@ -754,7 +776,7 @@ static enum end visit(struct daemon *d, int first) {
       floor_until = 0;
     }
     if (ours)
-      takeover_tick();
+      takeover_tick(auto_rotates());
     /* A container that reboots itself: Clawd shows meanwhile. Its new
      * init is read here too, as the splash starts a visit at once. */
     if (booted && d->init > 0 && kill(d->init, 0) < 0) {
@@ -905,8 +927,16 @@ static enum end visit(struct daemon *d, int first) {
       continue;
     }
     if (message.type == SCREEN_SETTING) {
+      /* Turned by hand, it is meant to stay that way. */
+      if (message.setting == CONTROL_TURN && !on_monitor() && auto_rotates() &&
+          keep_setting(CONTROL_AUTO, 0))
+        send_setting(pair[0], CONTROL_AUTO, 0);
       if (keep_setting(message.setting, message.value))
         send_setting(pair[0], message.setting, message.value);
+      continue;
+    }
+    if (message.type == SCREEN_TILT) {
+      tilted(pair[0], message.value);
       continue;
     }
     if (message.type == SCREEN_MENU) {
@@ -1172,7 +1202,7 @@ static int serve(struct daemon *d) {
         errno != EINTR)
       break;
     if (d->taken)
-      takeover_tick();
+      takeover_tick(auto_rotates());
     if (d->splash > 0 && waitpid(d->splash, NULL, WNOHANG) == d->splash)
       d->splash = -1;
     for (int i = 0; i < keys.key_count; i++) {
@@ -1361,6 +1391,7 @@ int session_daemon(bool foreground) {
   unlink(PAYLOAD_JAR);
   unlink(PAYLOAD_LIB);
   unlink(PAYLOAD_VIRGL);
+  unlink(PAYLOAD_SENSORS);
   if (!foreground)
     exit(status); /* the child: never back into `takeover` or `clawd` */
   return status;
@@ -1480,9 +1511,20 @@ int session_mouse(int percent) {
 }
 
 int session_rotate(int degrees) {
+  /* It would turn away again. A monitor's turn is another one. */
+  if (!on_monitor() && auto_rotates() && !keep_number(AUTO, 0))
+    return 1;
   const pid_t pid = keep(TURN, degrees);
   if (pid >= 0)
     printf("rotate: %d%s\n", degrees, pid ? "" : ", from the next start on");
+  return pid < 0;
+}
+
+int session_auto_rotate(bool on) {
+  const pid_t pid = keep(AUTO, on);
+  if (pid >= 0)
+    printf("auto-rotate: %s%s\n", on ? "on" : "off",
+           pid ? "" : ", from the next start on");
   return pid < 0;
 }
 

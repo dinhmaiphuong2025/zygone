@@ -51,7 +51,8 @@ void exec_java(int fds, const char *const argv[]);
 
 /* core/payload.c */
 bool payload_unpack(void);
-extern const char *const PAYLOAD_JAR, *const PAYLOAD_LIB, *const PAYLOAD_VIRGL;
+extern const char *const PAYLOAD_JAR,
+    *const PAYLOAD_LIB, *const PAYLOAD_VIRGL, *const PAYLOAD_SENSORS;
 
 /* What a guest finds in Zygone's folder, as the daemon has it open. */
 struct guest_fds {
@@ -121,7 +122,9 @@ bool takeover_allowed(void); /* false, and says why, when it is not safe */
  * watcher could not be started. */
 int take_over(const char *container);
 void give_back(void);
-void takeover_tick(void); /* call every couple of seconds in between */
+/* Call it every couple of seconds in between. sensors: somebody wants them, and
+ * from then on Android's sensor service runs by itself. */
+void takeover_tick(bool sensors);
 
 /* android/floor.c: holds the GPU at its top clock while the guest is in use,
  * as Android's own touch boosts do. root is "" on a phone. */
@@ -202,6 +205,7 @@ int session_rotate(int degrees); /* the same: 0, 90, 180 or 270 */
 int session_scale(int percent);  /* the same */
 /* The same: a bit for each one left out, as in CONTROL_TURNS. */
 int session_orientations(int barred);
+int session_auto_rotate(bool on);
 
 /* cli/check.c */
 int check(void);

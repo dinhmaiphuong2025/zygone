@@ -340,13 +340,14 @@ static pid_t its_wait(pid_t pid, int *status, int how) {
 
 /* The rest of the program */
 const char *const PAYLOAD_JAR = "jar", *const PAYLOAD_LIB = "lib",
-                  *const PAYLOAD_VIRGL = "virgl";
+                  *const PAYLOAD_VIRGL = "virgl",
+                  *const PAYLOAD_SENSORS = "sensors";
 bool payload_unpack(void) { return true; }
 bool check_ready(bool with) { return !with || byte() < 240; }
 bool takeover_allowed(void) { return byte() < 200; }
 int take_over(const char *name) { return name ? 100 : -1; }
 void give_back(void) {}
-void takeover_tick(void) {}
+void takeover_tick(bool sensors) { (void)sensors; }
 pid_t virgl_start(int listen, bool again, int *alive) {
   (void)listen, (void)again, (void)alive;
   return -1;
@@ -494,9 +495,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   unlink("zygone/s");
   for (int i = 0; i < 2; i++) { /* the monitor's, and then the phone's */
     monitor_take(!i);
-    const char *const kept_ones[] = {MOUSE,  TOUCHPAD, TURN,     ZOOM, BUTTON,
-                                     CUTOUT, REQUEST,  ROTATION, TURNS};
-    for (int j = 0; j < 9; j++)
+    const char *const kept_ones[] = {MOUSE,  TOUCHPAD, TURN,     ZOOM,  BUTTON,
+                                     CUTOUT, REQUEST,  ROTATION, TURNS, AUTO};
+    for (int j = 0; j < 10; j++)
       unlink(kept_ones[j]);
   }
   keep_monitor(MONITOR, kind & 8 ? 7 : 0);

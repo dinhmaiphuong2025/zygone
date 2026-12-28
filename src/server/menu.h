@@ -74,6 +74,7 @@ enum menu_row {
   MENU_SCREEN, /* to the monitor, or back to the phone */
   MENU_KEYBOARD,
   MENU_CAMERA,
+  MENU_AUTO,
   MENU_TURNS, /* the orientations */
   MENU_BRIGHTNESS,
   MENU_ROWS

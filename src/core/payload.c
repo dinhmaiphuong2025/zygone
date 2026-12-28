@@ -21,10 +21,13 @@ PACK(payload_lib64, ZG_LIB64);
 PACK(payload_lib32, ZG_LIB32);
 PACK(payload_virgl64, ZG_VIRGL64);
 PACK(payload_virgl32, ZG_VIRGL32);
+PACK(payload_sensors64, ZG_SENSORS64);
+PACK(payload_sensors32, ZG_SENSORS32);
 
 const char *const PAYLOAD_JAR = ZG_DIR "/zygone.jar",
                   *const PAYLOAD_LIB = ZG_DIR "/libzygone.so",
-                  *const PAYLOAD_VIRGL = ZG_DIR "/virgl-server";
+                  *const PAYLOAD_VIRGL = ZG_DIR "/virgl-server",
+                  *const PAYLOAD_SENSORS = ZG_DIR "/sensors.so";
 
 bool payload_unpack(void) {
   /* app_process decides: some phones run 32-bit Android on a 64-bit kernel. */
@@ -44,10 +47,15 @@ bool payload_unpack(void) {
   const unsigned char *virgl = wide ? payload_virgl64 : payload_virgl32;
   const unsigned char *virgl_end =
       wide ? payload_virgl64_end : payload_virgl32_end;
+  const unsigned char *sensors = wide ? payload_sensors64 : payload_sensors32;
+  const unsigned char *sensors_end =
+      wide ? payload_sensors64_end : payload_sensors32_end;
   /* The screen process is not root and has to read these. Android refuses a jar
    * it could write. */
   return write_file(PAYLOAD_JAR, payload_jar,
                     (size_t)(payload_jar_end - payload_jar), 0444) &&
          write_file(PAYLOAD_LIB, lib, (size_t)(lib_end - lib), 0555) &&
-         write_file(PAYLOAD_VIRGL, virgl, (size_t)(virgl_end - virgl), 0555);
+         write_file(PAYLOAD_VIRGL, virgl, (size_t)(virgl_end - virgl), 0555) &&
+         write_file(PAYLOAD_SENSORS, sensors, (size_t)(sensors_end - sensors),
+                    0555);
 }

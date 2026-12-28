@@ -6,6 +6,7 @@
 #include "layer.h"
 #include "server.h"
 #include "speaker.h"
+#include "tilt.h"
 
 #include <android/choreographer.h>
 #include <android/log.h>
@@ -40,9 +41,11 @@ struct screen {
   int control_fd;
   bool on_monitor;
   JNIEnv *env;
+  JavaVM *vm; /* for tilt.c's thread, as env is this one's */
   jclass java;
-  jmethodID show, hide, power, pin, touched, brightness;
+  jmethodID show, hide, power, pin, touched, brightness, sensors;
   long long active_at, touched_at; /* ms */
+  bool follow, lit;                /* auto-rotate is on; the guest is seen */
 };
 
 static uint32_t *lock(struct panel *panel, struct rect *damage, int *stride) {
@@ -121,6 +124,19 @@ static void setting(void *data, int kind, int value) {
   }
   tell(screen, (struct screen_message){
                    .type = SCREEN_SETTING, .setting = kind, .value = value});
+}
+
+/* On tilt.c's thread, which Java gets to know here. */
+static bool sensors(void *data) {
+  const struct screen *screen = data;
+  JNIEnv *env;
+  if ((*screen->vm)->AttachCurrentThreadAsDaemon(screen->vm, &env, NULL) != 0)
+    return false;
+  return (*env)->CallStaticBooleanMethod(env, screen->java, screen->sensors);
+}
+
+static void tilted(void *data, int turn) {
+  tell(data, (struct screen_message){.type = SCREEN_TILT, .value = turn});
 }
 
 static void leave(void *data) {
@@ -231,6 +247,10 @@ static bool obey(int control_fd, struct screen *screen) {
   if (extra && extra->cmsg_level == SOL_SOCKET &&
       extra->cmsg_type == SCM_RIGHTS)
     memcpy(&fd, CMSG_DATA(extra), sizeof(fd));
+  if (message.type == CONTROL_SHOW || message.type == CONTROL_WAKE)
+    screen->lit = true;
+  if (message.type == CONTROL_HIDE || message.type == CONTROL_SLEEP)
+    screen->lit = false;
   switch (message.type) {
   case CONTROL_SHOW:
     if (fd >= 0 &&
@@ -264,6 +284,10 @@ static bool obey(int control_fd, struct screen *screen) {
       layer_view(&screen->panel, message.turn, screen->panel.zoom);
       server_resized(screen->server);
     }
+    break;
+  case CONTROL_AUTO:
+    screen->follow = message.follow != 0;
+    server_auto(screen->server, screen->follow);
     break;
   case CONTROL_TURNS:
     server_turns(screen->server, message.barred);
@@ -318,6 +342,9 @@ static bool obey(int control_fd, struct screen *screen) {
     server_show(screen->server);
     break;
   }
+  if (!tilt_follow(screen->follow && screen->lit && !screen->on_monitor,
+                   (struct tilt_events){sensors, tilted, screen}))
+    LOGE("no auto-rotate: no thread for it");
   return true;
 }
 
@@ -398,17 +425,19 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
       .window = ANativeWindow_fromSurface(env, surface),
       .control_fd = control_fd,
       .env = env,
-      .java = java,
+      .java = (*env)->NewGlobalRef(env, java),
       .show = (*env)->GetStaticMethodID(env, java, "show", "(IJII)V"),
       .hide = (*env)->GetStaticMethodID(env, java, "hide", "()V"),
       .power = (*env)->GetStaticMethodID(env, java, "power", "(I)V"),
       .pin = (*env)->GetStaticMethodID(env, java, "pin", "(I)V"),
       .touched = (*env)->GetStaticMethodID(env, java, "touched", "()V"),
       .brightness = (*env)->GetStaticMethodID(env, java, "brightness", "(I)I"),
+      .sensors = (*env)->GetStaticMethodID(env, java, "sensors", "()Z"),
   };
   panel_camera(&screen.panel, cutout != 0 || top <= 0);
-  if (!screen.window || !screen.show || !screen.hide || !screen.power ||
-      !screen.pin || !screen.touched || !screen.brightness ||
+  if ((*env)->GetJavaVM(env, &screen.vm) != 0 || !screen.window ||
+      !screen.show || !screen.hide || !screen.power || !screen.pin ||
+      !screen.touched || !screen.brightness || !screen.sensors ||
       ANativeWindow_setBuffersGeometry(screen.window, width, height,
                                        WINDOW_FORMAT_RGBA_8888) != 0)
     return JNI_FALSE;
@@ -436,6 +465,7 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
   if (!speaker_start(speaker_fd))
     LOGE("no sound: no thread for it");
   server_run(screen.server);
+  tilt_follow(false, (struct tilt_events){0});
   call(&screen, screen.pin, 0); /* Android's media volume as it was */
   server_destroy(screen.server);
   ANativeWindow_release(screen.window);

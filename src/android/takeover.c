@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -21,6 +22,7 @@
 /* Samsung only. Not 0 while the phone is locked: the kernel then ignores a
  * mouse that is plugged in. Android sets it again when it starts. */
 #define USB_LOCK "/sys/class/usb_notify/usb_control/usb_sl"
+#define SENSOR_SERVICE "/system/bin/sensorservice"
 
 static struct {
   bool secondary; /* a second zygote ran: phones have one or two */
@@ -29,6 +31,7 @@ static struct {
   int dog_count, watcher_pipe;
   pid_t stand_in;
   int stand_in_pipe; /* it ends when this closes */
+  pid_t sensors;     /* Android's sensor service, 0 before it is started */
   const char *container;
   char links[MAX_LINKS][16]; /* network interfaces that were there before */
   int link_count;
@@ -324,7 +327,31 @@ static void find_dogs(const char *server_pid) {
     closedir(dir);
 }
 
-void takeover_tick(void) {
+/* The one that system_server had is gone with it, and Android ships it as a
+ * program too, which sensors.cc makes start alone. Once in a takeover, whatever
+ * becomes of it: a service that crashes in a loop gets the phone rolled back.
+ */
+static void start_sensors(void) {
+  const pid_t zygone = getpid();
+  state.sensors = fork();
+  if (state.sensors != 0)
+    return;
+  close_from(3);
+  sigset_t none;
+  sigemptyset(&none);
+  sigprocmask(SIG_SETMASK, &none, NULL);
+  /* Android's own needs the sensors when the watcher brings it back. */
+  if (prctl(PR_SET_PDEATHSIG, SIGKILL) == 0 && getppid() == zygone) {
+    setenv("LD_PRELOAD", PAYLOAD_SENSORS, 1);
+    execl(SENSOR_SERVICE, "sensorservice", (char *)NULL);
+  }
+  perror("no auto-rotate in this takeover: " SENSOR_SERVICE);
+  _exit(127);
+}
+
+void takeover_tick(bool sensors) {
+  if (sensors && !state.sensors)
+    start_sensors();
   for (int i = 0; i < state.dog_count; i++)
     write_to(state.dogs[i], "V");
 }
@@ -379,13 +406,15 @@ int take_over(const char *container) {
   empty_network();
   if (access(USB_LOCK, F_OK) == 0)
     write_to(USB_LOCK, "0");
-  takeover_tick();
+  takeover_tick(false);
   printf("Android's UI is stopped, and the network is empty\n");
   return backlight > 255 ? 255 : backlight;
 }
 
 void give_back(void) {
-  takeover_tick();
+  takeover_tick(false);
+  if (state.sensors > 0)
+    end_child(state.sensors);
   close(state.stand_in_pipe);
   if (state.stand_in > 0)
     end_child(state.stand_in);

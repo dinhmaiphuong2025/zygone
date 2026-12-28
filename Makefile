@@ -54,7 +54,8 @@ FLAGS_android32 = $(PIC_android32)
 # What payload.c packs in
 FLAGS_static64 = -DZG_JAR='"$(OUT)/zygone.jar"' -DZG_LIB64='"$(OUT)/android64/libzygone.so"' \
 	-DZG_LIB32='"$(OUT)/android32/libzygone.so"' -DZG_VIRGL64='"$(OUT)/android64/virgl-server"' \
-	-DZG_VIRGL32='"$(OUT)/android32/virgl-server"'
+	-DZG_VIRGL32='"$(OUT)/android32/virgl-server"' \
+	-DZG_SENSORS64='"$(OUT)/android64/sensors.so"' -DZG_SENSORS32='"$(OUT)/android32/sensors.so"'
 # Both libraries here too: a 64-bit kernel runs this program as well, under a 64-bit Android
 FLAGS_static32 = $(FLAGS_static64)
 
@@ -218,8 +219,14 @@ $(OUT)/zygone.jar: $(wildcard java/zygone/*.java)
 	$(BUILD_TOOLS)/d8 --release --min-api 29 --lib $(ANDROID_JAR) --output $@ $(OUT)/classes/zygone/*.class
 
 define android_lib
-$(OUT)/$(1)/libzygone.so: $(call our,$(1),$(SERVER_SRCS) src/server/android.c src/server/layer.c src/server/speaker.c) $(call ext,$(1),$(SERVER_LIB))
+$(OUT)/$(1)/libzygone.so: $(call our,$(1),$(SERVER_SRCS) src/server/android.c src/server/layer.c src/server/speaker.c src/server/tilt.c) $(call ext,$(1),$(SERVER_LIB))
 	$(CC_$(1)) $(CFLAGS) -shared $$^ $(OUT)/$(1)/libffi.a -landroid -lnativewindow -lEGL -lGLESv2 -laaudio -llog -lm -Wl,--no-undefined -o $$@
+	$(NDK_BIN)/llvm-strip $$@
+# Preloaded into a program of Android's, so with nothing of a C++ library's
+$(OUT)/$(1)/sensors.so: src/android/sensors.cc
+	@mkdir -p $$(dir $$@)
+	$(CC_$(1))++ $(CFLAGS) $(WARN) -Wno-return-type-c-linkage -fPIC -shared -nostdlib++ -fno-exceptions -fno-threadsafe-statics $$< \
+		-Wl,-z,max-page-size=16384 -Wl,--no-undefined -o $$@
 	$(NDK_BIN)/llvm-strip $$@
 endef
 $(foreach p,android64 android32,$(eval $(call android_lib,$(p))))
@@ -319,7 +326,7 @@ FORCE:
 
 define zygone
 $(call our,$(1),src/main.c): $(OUT)/git-rev
-$(call our,$(1),src/core/payload.c): $(OUT)/zygone.jar $(foreach p,android64 android32,$(OUT)/$(p)/libzygone.so $(OUT)/$(p)/virgl-server)
+$(call our,$(1),src/core/payload.c): $(OUT)/zygone.jar $(foreach p,android64 android32,$(OUT)/$(p)/libzygone.so $(OUT)/$(p)/virgl-server $(OUT)/$(p)/sensors.so)
 $(2): $(call our,$(1),$(ZYGONE_SRCS)) $(call ext,$(1),$(CLIENT_LIB))
 	$(CC_$(1)) $(CFLAGS) -static $$^ $(OUT)/$(1)/libffi.a -lm -o $$@
 	$(patsubst %gcc,%strip,$(CC_$(1))) $$@
@@ -417,8 +424,11 @@ $(OUT)/host/monitor: $(call our,host,src/core/proc.c tests/monitor.c)
 $(OUT)/host/keys: $(call our,host,src/input/input.c tests/keys.c)
 	$(CC_host) $(CFLAGS) $^ -o $@
 
+$(OUT)/host/tilt: $(call our,host,tests/tilt.c)
+	$(CC_host) $(CFLAGS) $^ -lm -o $@
+
 .PHONY: host
-host: $(addprefix $(OUT)/host/,fake-panel clawd hostile scaled ahead clipboard render floor glyphs kept show owner daemon monitor keys virgl-server)
+host: $(addprefix $(OUT)/host/,fake-panel clawd hostile scaled ahead clipboard render floor glyphs kept show owner daemon monitor keys tilt virgl-server)
 
 # For a phone, never released: a client whose picture is in a dma-heap's memory
 $(OUT)/phone/heap-client: $(call our,static64,tests/heap_client.c) $(call ext,static64,$(CLIENT_LIB))

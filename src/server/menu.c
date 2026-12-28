@@ -42,6 +42,7 @@ enum target {
   BRIGHTER,
   CUTOUT,
   KEYBOARD_ROW,
+  AUTO,
   TURNS, /* + 0 to 3, for 0, 90, 180 and 270 */
   /* A finger that went down on the list and moved: it scrolls. */
   SCROLL = TURNS + 4,
@@ -73,6 +74,7 @@ enum glyph {
   KEYBOARD, /* a keyboard's outline, its keys and space */
   MONITOR,  /* one on its foot */
   LYING,    /* a phone on its side */
+  TILTED,   /* a phone at an angle, with an arrow past each end */
 };
 
 /* A glyph drawn on a 24 by 24 grid, the box's top left at x, y. ground is the
@@ -190,6 +192,14 @@ static void glyph(const struct canvas *c, enum glyph which, double x, double y,
   case LYING:
     OUTLINE(2, 7, 22, 17, 2.5, 1.75);
     LINE(18.5, 10.5, 18.5, 13.5, 1.5);
+    break;
+  case TILTED:
+    LINE(9.5, 5.5, 18.5, 14.5, 1.75);
+    LINE(18.5, 14.5, 14.5, 18.5, 1.75);
+    LINE(14.5, 18.5, 5.5, 9.5, 1.75);
+    LINE(5.5, 9.5, 9.5, 5.5, 1.75);
+    ARC(12, 12, 10, -80, 60, 1.75);
+    ARC(12, 12, 10, 100, 60, 1.75);
     break;
   }
 #undef LINE
@@ -406,7 +416,8 @@ static int menu_rows(const struct server *server, int rows[MENU_ROWS]) {
   int count = 0;
   for (int row = 0; row < MENU_ROWS; row++)
     if (row == MENU_SCREEN ? server->menu.plugged
-        : row == MENU_CAMERA || row == MENU_TURNS || row == MENU_BRIGHTNESS
+        : row == MENU_CAMERA || row == MENU_AUTO || row == MENU_TURNS ||
+                row == MENU_BRIGHTNESS
             ? !server->menu.on
             : true)
       rows[count++] = row;
@@ -439,6 +450,9 @@ static void more_row(const struct canvas *c, const struct server *server,
     switch_row(c, u, t, target == CUTOUT, NOTCH,
                camera ? "Use the camera area" : "No camera cutout", camera,
                under_camera(panel));
+  } else if (row == MENU_AUTO) {
+    switch_row(c, u, t, target == AUTO, TILTED, "Auto-rotate", true,
+               server->menu.follow);
   } else if (row == MENU_TURNS) {
     glyph(c, LYING, 12 * u, (t + 14) * u, 20 * u, draw_colour(LABEL, 1), sheet);
     text_from(c, u, 44, t + 24, 14, 76, draw_colour(INK, 1), "Orientation");
@@ -493,6 +507,7 @@ static void row_again(const struct server *server, double u, int target,
                     : target == MOVE                         ? MENU_SCREEN
                     : target == KEYBOARD_ROW                 ? MENU_KEYBOARD
                     : target == CUTOUT                       ? MENU_CAMERA
+                    : target == AUTO                         ? MENU_AUTO
                     : target >= TURNS && target < SCROLL     ? MENU_TURNS
                     : target == DIMMER || target == BRIGHTER ? MENU_BRIGHTNESS
                                                              : -1;
@@ -576,7 +591,7 @@ static bool more_again(struct server *server, double u, int w, int h,
       was->camera != now->camera || was->under != now->under ||
       was->brightness != now->brightness || was->barred != now->barred ||
       was->plugged != now->plugged || was->on != now->on ||
-      !canvas_size(&server->menu.frame, w, h))
+      was->follow != now->follow || !canvas_size(&server->menu.frame, w, h))
     return false;
   if (was->row != now->row) {
     row_again(server, u, was->row, now->row);
@@ -602,6 +617,7 @@ static void draw_card(struct server *server) {
                             .under = under_camera(panel),
                             .brightness = server->menu.brightness,
                             .barred = server->menu.barred,
+                            .follow = server->menu.follow,
                             .plugged = server->menu.plugged,
                             .on = server->menu.on};
   if (tab == MENU_MORE && more_again(server, u, w, h, &more))
@@ -812,6 +828,12 @@ void server_turns(struct server *server, int barred) {
     menu_draw(server);
 }
 
+void server_auto(struct server *server, bool on) {
+  server->menu.follow = on;
+  if (server->menu.open)
+    menu_draw(server);
+}
+
 void server_menu_place(struct server *server, int place) {
   if (place < 0 || place >= 2000)
     return;
@@ -870,6 +892,8 @@ static int card_target(const struct server *server, double x, double y) {
       return KEYBOARD_ROW;
     if (row == MENU_CAMERA && has_camera(server->panel))
       return CUTOUT;
+    if (row == MENU_AUTO)
+      return AUTO;
     if (row == MENU_TURNS) /* the last one that is on stays on */
       for (int i = 0; i < 4; i++)
         if (fabs(x - MENU_TURN_X(i)) <= 22 &&
@@ -963,6 +987,8 @@ static void act(void *data) {
     menu_draw(server);
   } else if (action == CUTOUT) {
     ask(server, CONTROL_CUTOUT, !under_camera(panel));
+  } else if (action == AUTO) {
+    ask(server, CONTROL_AUTO, !server->menu.follow);
   } else if (action >= TURNS && action < SCROLL) {
     ask(server, CONTROL_TURNS, server->menu.barred ^ 1 << (action - TURNS));
   } else if (action == TOUCHSCREEN || action == TOUCHPAD) {
@@ -1126,7 +1152,7 @@ void menu_finger(struct server *server, bool down, double x, double y) {
   /* A choice stays pressed until zygone's answer draws it made: drawn plain
    * in between, it flashed off first. */
   const bool choice = target == CUTOUT || target == KEYBOARD_ROW ||
-                      (target >= TURNS && target < SCROLL) ||
+                      target == AUTO || (target >= TURNS && target < SCROLL) ||
                       ((target == TOUCHSCREEN || target == TOUCHPAD) &&
                        server->pad.on != (target == TOUCHPAD));
   if (!choice || target != lifted)

@@ -60,7 +60,8 @@ static bool admits(struct owner *owner, pid_t pid, bool ours) {
 /* What only a phone has. */
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 const char *const PAYLOAD_JAR = "", *const PAYLOAD_LIB = "",
-                  *const PAYLOAD_VIRGL = "./virgl-server";
+                  *const PAYLOAD_VIRGL = "./virgl-server",
+                  *const PAYLOAD_SENSORS = "";
 bool become(uid_t id, const gid_t *groups, size_t count) { return true; }
 bool payload_unpack(void) { return true; }
 bool check_ready(bool screen) { return true; }
@@ -87,7 +88,7 @@ void rotation_release_wait(int seconds) {}
 bool takeover_allowed(void) { return true; }
 int take_over(const char *container) { return 128; }
 void give_back(void) {}
-void takeover_tick(void) {}
+void takeover_tick(bool sensors) { (void)sensors; }
 void floor_hold(const char *root) {}
 void floor_release(const char *root) {}
 void floor_recover(const char *root) {}
@@ -241,6 +242,30 @@ static void zooms(void) {
 }
 static bool one_setting(void) {
   return keep_number(TOUCHPAD, 0) && visited(zooms) == END_GUEST && *said == 1;
+}
+
+/* Auto-rotate: the phone upside down, which is left out, then on its left side
+ * twice; Turn right in the menu, which ends it; and the phone upright. */
+static void tilts(void) {
+  struct control_message message;
+  says((struct screen_message){.type = SCREEN_PICTURE});
+  while (hears(&message) && message.type != CONTROL_PIN) {
+  }
+  says((struct screen_message){.type = SCREEN_TILT, .value = 180});
+  says((struct screen_message){.type = SCREEN_TILT, .value = 90});
+  says((struct screen_message){.type = SCREEN_TILT, .value = 90});
+  says((struct screen_message){
+      .type = SCREEN_SETTING, .setting = CONTROL_TURN, .value = 270});
+  says((struct screen_message){.type = SCREEN_TILT, .value = 0});
+  shutdown(4, SHUT_WR);
+  while (hears(&message))
+    *said = *said * 1000 + (message.type == CONTROL_TURN   ? message.turn
+                            : message.type == CONTROL_AUTO ? 1 + message.follow
+                                                           : 999);
+}
+static bool by_the_phone(void) {
+  return keep_number(AUTO, 1) && keep_number(TURNS, 1 << 2) &&
+         visited(tilts) == END_GUEST && *said == 90001270;
 }
 
 /* The rest after Volume Down, with a desktop that tries again at once. */
@@ -572,6 +597,7 @@ static const struct {
      next_client},
     {"a refused guest does not fill the phone with the log", log_flood},
     {"a setting from the menu brings back no other", one_setting},
+    {"the phone turns the picture, until it is turned by hand", by_the_phone},
     {"nobody has the panel right after Volume Down", rests},
     {"a daemon that starts has no pid yet, not the last one's", stale_pid},
     {"a takeover that nobody answered does not happen later", late_answer},

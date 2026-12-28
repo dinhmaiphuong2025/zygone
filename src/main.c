@@ -56,6 +56,9 @@ static void usage(FILE *to) {
       "sees "
       "a screen\n"
       "                            of that shape\n"
+      "  auto-rotate on|off        The picture turns with the phone. Turned by "
+      "hand, it\n"
+      "                            stops that\n"
       "  orientations LIST         Those that the menu's arrows turn to, all "
       "at first:\n"
       "                            90,270 leaves out 0 and 180\n"
@@ -116,9 +119,9 @@ int main(int argc, char **argv) {
   unsetenv("LD_LIBRARY_PATH");
   static const char optstring[] = "n:fh";
   static const char *const commands[] = {
-      "check",  "daemon",       "takeover", "clawd", "show",
-      "stop",   "status",       "help",     "mouse", "touchpad",
-      "rotate", "orientations", "scale",    NULL};
+      "check",  "daemon",       "takeover",    "clawd", "show",
+      "stop",   "status",       "help",        "mouse", "touchpad",
+      "rotate", "orientations", "auto-rotate", "scale", NULL};
   int option;
   opterr = 0; /* the mistakes are told below, as Droidspaces tells them */
   while ((option = getopt_long(argc, argv, optstring, options, NULL)) != -1) {
@@ -146,9 +149,10 @@ int main(int argc, char **argv) {
              touchpad = !strcmp(command, "touchpad"),
              rotate = !strcmp(command, "rotate"),
              orientations = !strcmp(command, "orientations"),
+             follow = !strcmp(command, "auto-rotate"),
              scale = !strcmp(command, "scale"), show = !strcmp(command, "show");
   if (optind < argc || (extra && !clawd && !mouse && !touchpad && !rotate &&
-                        !orientations && !scale && !show)) {
+                        !orientations && !follow && !scale && !show)) {
     cli_error("Too many arguments for '%s'. Run 'zygone help' for usage.",
               command);
     return 2;
@@ -174,6 +178,10 @@ int main(int argc, char **argv) {
   }
   if (touchpad && !(extra && (!strcmp(extra, "on") || !strcmp(extra, "off")))) {
     cli_error("touchpad needs on or off");
+    return 2;
+  }
+  if (follow && !(extra && (!strcmp(extra, "on") || !strcmp(extra, "off")))) {
+    cli_error("auto-rotate needs on or off");
     return 2;
   }
   if (rotate && !(extra && (!strcmp(extra, "0") || !strcmp(extra, "90") ||
@@ -229,6 +237,8 @@ int main(int argc, char **argv) {
     return session_touchpad(!strcmp(extra, "on"));
   if (rotate)
     return session_rotate(atoi(extra));
+  if (follow)
+    return session_auto_rotate(!strcmp(extra, "on"));
   if (orientations)
     return session_orientations(barred);
   if (scale)
