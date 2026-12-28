@@ -28,6 +28,10 @@ struct server_events {
   void (*setting)(void *data, int kind, int value);
   /* "Back to Android" in the menu. May be NULL. */
   void (*leave)(void *data);
+  /* The menu opened: answer with server_monitor(). May be NULL. */
+  void (*menu)(void *data);
+  /* "Move" in the menu, to the monitor or back. May be NULL. */
+  void (*move)(void *data);
   void *data;
   /* How long the panel stays ours with no window. Desktops restart parts of
    * themselves. */
@@ -59,6 +63,10 @@ void server_hide(struct server *server);
 void server_volume(struct server *server, bool up);
 /* The panel's brightness in percent, 1 to 100, as the menu shows it. */
 void server_brightness(struct server *server, int percent);
+/* Whether a monitor is plugged in, and whether the guest is shown on it. The
+ * menu offers the way to the other screen, and on a monitor nothing that is the
+ * phone's. */
+void server_monitor(struct server *server, bool plugged, bool on);
 /* The panel's size or turn changed: windows and outputs are told. */
 void server_resized(struct server *server);
 /* fd gives struct input_event from a multi-touch screen whose axes end at max_x

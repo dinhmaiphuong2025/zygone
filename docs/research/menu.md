@@ -748,3 +748,15 @@ camera area, No camera cutout, Android, Return.
   ones.
 - **"Use the camera area"** is my wording for the switch. "Full screen" was the other candidate, but it does not say
   which part of the screen is new.
+
+## Part 4: a monitor (28 December)
+
+`zygone show monitor` had no key in the menu, and a monitor has no touch.
+
+- **A row, not a tab.** It is there only while a monitor is plugged in, second in More, below Android: both send the
+  desktop off this screen. Icon, name, and Return's key with the word Move. The name is where it goes: Monitor on the
+  phone, Phone on the monitor.
+- **On a monitor the card leaves out what is the phone's:** the Touch tab, the camera area and Brightness. The other
+  four tabs keep their size and stand in the middle, 63u apart.
+- **The arrow** is 11.5u by 16u with its tip on the mouse, white with a 1.2u black line, so it shows on a chosen tab
+  and on the card.

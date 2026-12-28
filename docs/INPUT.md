@@ -18,10 +18,12 @@ a tab per setting:
 | Zoom | Shows it 25 percent smaller or larger, from 50 to 300 |
 | Touch | Touchscreen or touchpad |
 | Speed | The [mouse's speed](#the-mouses-speed), a fifth slower or a quarter faster |
-| More | Android, Keyboard, Use the camera area, Brightness |
+| More | Android, Monitor, Keyboard, Use the camera area, Brightness |
 
 - **Android** goes back to Android, as Volume Down held for 5 seconds does. Zygone's
   [companion app](INSTALL.md#the-app) brings the desktop back.
+- **Monitor** moves the desktop to one that is plugged in, as [`zygone show monitor`](USAGE.md#show) does. The row is
+  there only while one is, and on the monitor it is **Phone**, the way back.
 - **Keyboard** shows or hides [Zygone's own keyboard](#zygones-keyboard).
 - **Use the camera area** gives the desktop the strip beside the camera too. Off by default.
 - **Brightness** of the panel, on Android's own scale. During a takeover it lasts until Android comes back.
@@ -112,7 +114,8 @@ desktop can set its own on top.
 With the desktop [on a monitor](USAGE.md#show) the touchscreen and the volume keys stay Android's, and the desktop
 gets what is plugged in: a mouse, a keyboard, through a hub if the phone has one port. Bluetooth ones too: Zygone
 takes every mouse and keyboard that Linux shows it, so Android has none of them until the desktop is hidden. [Zygone's
-menu](#zygones-menu) works by mouse, and so does its keyboard, if you have none to plug in. Volume Down held for 5
+menu](#zygones-menu) works by mouse, and so does its keyboard, if you have none to plug in. It leaves out what is
+the phone's there: Touch, the camera area and Brightness. Volume Down held for 5
 seconds hides the desktop there too.
 
 ## The phone's own keys

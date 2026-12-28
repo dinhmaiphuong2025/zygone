@@ -143,6 +143,11 @@ check "the server ends after it" ended
 MENU=1 PRESSURE=1 server
 check "a touchscreen that opens every slot on a tap: one finger, and the menu's keys work" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H ghost
 check "the server ends after it" ended
+MONITOR=1 MENU=1 server
+check "More with a monitor plugged in: Move sends the desktop there, and brings it back" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H move
+check "the server ends after it" ended
+check "both were asked for, once each" sh -c 'test "$(grep "^moved" "$1")" = "moved to the monitor
+moved to the phone"' - "$T/log"
 MENU=1 server
 check "the menu: its handle, a tap, Turn right, Close, by a finger and a mouse, and the window hears none of it" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H menu
 check "the server ends after it" ended

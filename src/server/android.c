@@ -38,6 +38,7 @@ struct screen {
   ANativeWindow *window;
   struct server *server;
   int control_fd;
+  bool on_monitor;
   JNIEnv *env;
   jclass java;
   jmethodID show, hide, power, pin, touched, brightness;
@@ -126,6 +127,14 @@ static void leave(void *data) {
   tell(data, (struct screen_message){.type = SCREEN_LEAVE});
 }
 
+static void menu(void *data) {
+  tell(data, (struct screen_message){.type = SCREEN_MENU});
+}
+
+static void move(void *data) {
+  tell(data, (struct screen_message){.type = SCREEN_MOVE});
+}
+
 static long long now_ms(void) {
   struct timespec now;
   clock_gettime(CLOCK_MONOTONIC, &now);
@@ -193,6 +202,8 @@ static void show(struct screen *screen, const struct control_message *m) {
   called(screen);
   if (another)
     layer_size(m->width, m->height);
+  screen->on_monitor = m->monitor != 0;
+  server_monitor(screen->server, m->monitor != 0, m->monitor != 0);
 }
 
 /* One message of zygone's, false when none waits. */
@@ -237,6 +248,9 @@ static bool obey(int control_fd, struct screen *screen) {
       server_add_pen(screen->server, fd, &message.pen);
     else if (fd >= 0)
       server_add_device(screen->server, fd, message.keyboard, message.mouse);
+    break;
+  case CONTROL_MONITOR: /* asked of a guest on the phone's own screen too */
+    server_monitor(screen->server, message.monitor != 0, screen->on_monitor);
     break;
   case CONTROL_MOUSE:
     server_mouse_speed(screen->server, message.speed);
@@ -408,6 +422,8 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
                                                         .active = active,
                                                         .setting = setting,
                                                         .leave = leave,
+                                                        .menu = menu,
+                                                        .move = move,
                                                         .data = &screen,
                                                         .empty_ms = empty_ms});
   if (!screen.server)

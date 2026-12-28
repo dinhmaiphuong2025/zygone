@@ -794,6 +794,7 @@ int main(int argc, char **argv) {
              scroll = argc > 7 && !strcmp(argv[7], "scroll"),
              more = scroll || (argc > 7 && !strcmp(argv[7], "more")),
              ghost = argc > 7 && !strcmp(argv[7], "ghost"),
+             moving = argc > 7 && !strcmp(argv[7], "move"),
              hidden = argc > 8 && !strcmp(argv[7], "hidden"),
              volume = argc > 7 && !strcmp(argv[7], "volume"),
              keyboard = argc > 7 && !strcmp(argv[7], "keyboard"),
@@ -805,7 +806,7 @@ int main(int argc, char **argv) {
              gpu_memory = argc > 7 && !pad && !hwpad && !pen && !small &&
                           !late && !gone && !turned && !turning && !viewport &&
                           !pixel && !liar && !menu && !more && !ghost &&
-                          !hidden && !volume && !keyboard &&
+                          !moving && !hidden && !volume && !keyboard &&
                           !(sharp && argc < 10),
              direct = gpu_memory && !strcmp(argv[7], "direct"),
              four = gpu_memory && !strcmp(argv[7], "four");
@@ -2043,6 +2044,39 @@ int main(int argc, char **argv) {
       settle(display);
     }
     expect("and the next one is the window's", left_down, left_up, 1, 1);
+    return failed;
+  }
+
+  if (moving) {
+    /* With a monitor plugged in More has a row that sends the desktop there,
+     * by a finger, and then one that brings it back, by a mouse: run.sh reads
+     * both in the log. There the menu has a tab less, and two rows less. */
+    wl_surface_attach(surface, buffer(width, height, 0xff102030, false), 0, 0);
+    wl_surface_commit(surface);
+    settle(display);
+    const double u = menu_u(width, height);
+    double bx, by, cx, cy;
+    menu_button_at(width, height, 0, MENU_RIGHT, MENU_PLACE, &bx, &by);
+    menu_card_at(width, height, bx, by, &cx, &cy);
+    for (int i = 0; i < 2; i++) {
+      const double tab =
+          (menu_tab_x(MENU_MORE) + menu_tab_x(MENU_MORE - i)) / 2;
+      const double at[3][2] = {{bx, by},
+                               {cx + (tab + MENU_TAB_W / 2.0) * u,
+                                cy + (MENU_TAB_Y + MENU_TAB_H / 2.0) * u},
+                               {cx + (MENU_LIST_X + 260) * u,
+                                cy + (MENU_LIST_Y + MENU_ROW_H * 1.5) * u}};
+      for (int j = 0; j < 3; j++) {
+        if (i) {
+          mouse_to(argv[4], at[j][0], at[j][1]);
+          pad_button(argv[4], 1);
+          pad_button(argv[4], 0);
+        } else {
+          tap_at(argv[3], (int)at[j][0], (int)at[j][1]);
+        }
+        settle(display);
+      }
+    }
     return failed;
   }
 

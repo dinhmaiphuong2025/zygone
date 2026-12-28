@@ -159,6 +159,8 @@ static bool touches(int width, int height, int steps) {
       memset(down, 0, sizeof(down));
     } else if (dice == 7) {
       what = "a setting";
+      if (rand() % 3 == 0)
+        server_monitor(&server, rand() % 2, rand() % 2);
       setting(NULL, rand() % 2 ? CONTROL_BRIGHTNESS : CONTROL_CUTOUT,
               rand() % 2 * 40);
     } else if (dice == 8) {

@@ -221,10 +221,12 @@ struct server {
       int tab, row; /* the targets pressed: on the card, and in the list */
       bool osk, camera, under;
       int brightness;
+      bool plugged, on;
     } more;
     int action, action_tab; /* what act() does, and on which tab */
     int actions;            /* how many of it wait */
     int brightness;         /* the panel's, in percent: 0 for not known */
+    bool plugged, on;       /* a monitor is there, and the guest is on it */
     int pointer; /* how wide menu_pointer()'s picture is, 0 while hidden */
     struct wl_event_source *idle_timer, *hold_timer;
   } menu;

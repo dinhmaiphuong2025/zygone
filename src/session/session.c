@@ -902,6 +902,21 @@ static enum end visit(struct daemon *d, int first) {
         send_setting(pair[0], message.setting, message.value);
       continue;
     }
+    if (message.type == SCREEN_MENU) {
+      struct screen_info any;
+      const struct control_message there = {
+          .type = CONTROL_MONITOR,
+          .monitor = !ours && screen_read(&any, ANY_MONITOR) ? any.monitor : 0};
+      send_fd(pair[0], &there, sizeof(there), -1);
+      continue;
+    }
+    if (message.type == SCREEN_MOVE) {
+      if (!ours && !hidden)
+        printf("%s, from the menu\n",
+               place(pair[0], &input, &floor_until, &screen, &hidden, &keys,
+                     screen.monitor ? SHOW_ON_PHONE : SHOW_ON_MONITOR));
+      continue;
+    }
     if (message.type == SCREEN_LEAVE || message.type == SCREEN_UNPLUGGED) {
       printf(message.type == SCREEN_LEAVE ? "Back to Android, from the menu\n"
                                           : "the monitor is unplugged\n");

@@ -21,6 +21,8 @@ enum screen_type {
   SCREEN_SETTING,   /* the guest asked for one through its control pipe */
   SCREEN_LEAVE,     /* "Back to Android" in the menu */
   SCREEN_UNPLUGGED, /* the monitor the guest is shown on is gone */
+  SCREEN_MENU,      /* it opened: is a monitor plugged in? CONTROL_MONITOR */
+  SCREEN_MOVE,      /* "Move" in the menu: to the other screen */
 };
 
 /* InputDispatcher pokes the power HAL no more often for Android's own touches.
@@ -62,6 +64,7 @@ enum control_type {
   CONTROL_CUTOUT,   /* the picture goes under the camera too, or not */
   CONTROL_CLIENT,   /* with a client's connection, which the root side let in */
   CONTROL_EMPTY,    /* how long the panel stays the guest's with no window */
+  CONTROL_MONITOR,  /* whether one is plugged in, for the menu */
   CONTROL_BRIGHTNESS, /* never sent: a setting the screen process makes
                          itself, in percent */
 };
@@ -84,7 +87,8 @@ struct pen {
 struct control_message {
   int32_t type;
   int32_t width, height, hz, width_mm, height_mm, top; /* SHOW: the screen */
-  int64_t monitor;   /* SHOW: its id, or 0 for the phone's own */
+  int64_t monitor;   /* SHOW: its id, or 0 for the phone's own. MONITOR: one
+                      * that is plugged in, or 0 */
   int32_t backlight; /* SHOW, WAKE: 0 to 255, or -1 to leave it alone */
   int32_t touch_max_x, touch_max_y; /* SHOW */
   int32_t touch_pressure;           /* SHOW: it has ABS_MT_PRESSURE */

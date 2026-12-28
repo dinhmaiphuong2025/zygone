@@ -253,7 +253,8 @@ A window of Android's own, such as a `Presentation`, was the other way. The wind
 that the activity manager did not start, which the screen process is.
 
 The guest moves while it runs: hidden as for Back to Android, then `CONTROL_SHOW` with the other screen's id and size,
-and its windows are told. `layer_size()` gives the layer a new black picture behind the others, since Android cuts
+and its windows are told. The menu's Move asks for that with `SCREEN_MOVE`. Whether a monitor is there it asks each time
+it opens, `SCREEN_MENU`, since `zygone` reads it from `dumpsys display`. `layer_size()` gives the layer a new black picture behind the others, since Android cuts
 them to it. The id is made of the monitor's EDID and the port, so the file `monitor` knows it again.
 
 `zygone` takes no touchscreen, no volume key and no hold on the rotation for a monitor, only the mice and keyboards.

@@ -229,6 +229,16 @@ static void leave(void *data) {
   later(CONTROL_HIDE, 0);
 }
 
+static void menu_opened(void *data) {
+  (void)data;
+  later(CONTROL_MONITOR, 1);
+}
+
+static void move(void *data) {
+  (void)data;
+  later(CONTROL_MONITOR, world.server->menu.on ? 1 : 3);
+}
+
 static void view(int turn, int zoom) {
   struct panel *panel = &world.panel;
   panel_view(panel, turn, zoom);
@@ -305,6 +315,9 @@ void world_ask(int what, int value) {
     break;
   case CONTROL_BRIGHTNESS:
     server_brightness(server, value);
+    break;
+  case CONTROL_MONITOR:
+    server_monitor(server, value & 1, value & 2);
     break;
   case CONTROL_VOLUME:
     server_volume(server, value & 1);
@@ -403,7 +416,7 @@ void world_begin(const uint8_t *shape) {
   if (!(shape[2] & 8))
     panel->dense = dense;
   if (shape[2] & 16) /* they take most of the time: not always */
-    panel->menu = panel->button = panel->keyboard = overlay;
+    panel->menu = panel->button = panel->keyboard = panel->pointer = overlay;
   int released[2] = {-1, -1};
   if (!(can & 0x80) && panel->gpu) {
     MUST(pipe2(released, O_CLOEXEC | O_NONBLOCK) == 0);
@@ -425,6 +438,8 @@ void world_begin(const uint8_t *shape) {
                                                        .setting = setting,
                                                        .active = active,
                                                        .leave = leave,
+                                                       .menu = menu_opened,
+                                                       .move = move,
                                                        .empty_ms = 2000});
   MUST(world.server);
   int ends[2];

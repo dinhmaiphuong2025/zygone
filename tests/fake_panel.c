@@ -302,6 +302,19 @@ static void leave(void *data) {
   fflush(stdout);
 }
 
+/* MONITOR: one is plugged in. "Move" in the menu goes there and back. */
+static bool on_monitor;
+static void opened(void *data) {
+  (void)data;
+  server_monitor(server, getenv("MONITOR") != NULL, on_monitor);
+}
+static void move(void *data) {
+  on_monitor = !on_monitor;
+  puts(on_monitor ? "moved to the monitor" : "moved to the phone");
+  fflush(stdout);
+  opened(data);
+}
+
 /* A cursor's layer over a copied picture, which has the cursor in it, is a
  * second cursor (seen on the S10). */
 static bool cursor_up;
@@ -644,6 +657,8 @@ int main(int argc, char **argv) {
                          &(struct server_events){.picture = picture,
                                                  .setting = setting,
                                                  .leave = leave,
+                                                 .menu = opened,
+                                                 .move = move,
                                                  .data = &panel,
                                                  .empty_ms = 2000});
   if (!server)

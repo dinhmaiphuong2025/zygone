@@ -165,6 +165,7 @@ no window yet`, or `zygone is not running`. The [app](INSTALL.md#the-app) runs t
 
 `/data/local/zygone/bin/zygone show monitor` moves the desktop to a monitor, and the phone's own screen, touch and
 volume keys are Android's meanwhile. `show phone` brings it back. It moves while it runs, and is told the new size.
+Move in [the menu's More](INPUT.md#zygones-menu) does the same, there and back.
 
 - **The phone has to show a picture on the monitor by itself first,** mirrored or not: over USB-C with video out, or
   whatever else Android calls an external display. Zygone finds it there, whoever made the phone, and `check` has it
