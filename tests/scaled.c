@@ -791,6 +791,7 @@ int main(int argc, char **argv) {
              pixel = argc > 7 && !strcmp(argv[7], "pixel"),
              liar = argc > 7 && !strcmp(argv[7], "liar"),
              menu = argc > 7 && !strcmp(argv[7], "menu"),
+             behind = argc > 7 && !strcmp(argv[7], "behind"),
              scroll = argc > 7 && !strcmp(argv[7], "scroll"),
              more = scroll || (argc > 7 && !strcmp(argv[7], "more")),
              ghost = argc > 7 && !strcmp(argv[7], "ghost"),
@@ -1643,20 +1644,6 @@ int main(int argc, char **argv) {
       keys_count = 0;
     }
 
-    if (!keys_turn) { /* a mouse types on it too */
-      double x, w;
-      osk_slot(&g, OSK_TEN, 0, &x, &w);
-      mouse_to(argv[4], (x + w / 2) * u,
-               height - tall + (g.top[1] + g.tall[1] / 2) * u);
-      pad_button(argv[4], 1);
-      settle(display);
-      expect("a click on a key", keys_count, keys_got[0], 1, KEY_Q * 2 + 1);
-      pad_button(argv[4], 0);
-      settle(display);
-      expect("until it is let go", keys_count, keys_got[1], 2, KEY_Q * 2);
-      keys_count = 0;
-    }
-
     if (!keys_turn) { /* a key held while the touchscreen changes its ways */
       double x, w;
       osk_slot(&g, OSK_TEN, 0, &x, &w);
@@ -2047,10 +2034,107 @@ int main(int argc, char **argv) {
     return failed;
   }
 
+  if (behind) {
+    /* On the phone's own screen a mouse is the guest's everywhere, whatever
+     * moves it: it passes behind Zygone's bar, card and keyboard, and a finger
+     * is what those hear. "pad" is the touchscreen as a touchpad. */
+    const bool by_pad = argc > 8 && !strcmp(argv[8], "pad");
+    wl_surface_attach(surface, buffer(width, height, 0xff102030, false), 0, 0);
+    wl_surface_commit(surface);
+    wl_pointer_add_listener(wl_seat_get_pointer(seat), &pointer_listener, NULL);
+    settle(display);
+    const uint8_t *panel = panel_open(argv[2], width, height);
+    const double u = menu_u(width, height);
+    double bx, by, cx, cy;
+    menu_button_at(width, height, 0, MENU_RIGHT, MENU_PLACE, &bx, &by);
+    menu_card_at(width, height, bx, by, &cx, &cy);
+    const int card_x = (int)(cx + 6 * u), card_y = (int)(cy + 100 * u);
+    if (by_pad) { /* from the middle, at 1.5 pixels a step */
+      finger_at(argv[3], 0, 200, 600, true);
+      finger_at(argv[3], 0, 200 + (int)((bx - width / 2) / 1.5),
+                600 + (int)((by - height / 2) / 1.5), true);
+      finger_at(argv[3], 0, -1, 0, true);
+      usleep(400000);
+      tap(argv[3], 1);
+      usleep(300000);
+    } else {
+      mouse_to(argv[4], bx, by);
+      pad_button(argv[4], 1);
+      pad_button(argv[4], 0);
+    }
+    settle(display);
+    expect("a click where the bar is: the window's", left_down, left_up, 1, 1);
+    expect("and no card", panel_at(panel, width, card_x, card_y), 0,
+           0xff102030u, 0);
+    const double was = mouse_y;
+    if (by_pad) {
+      usleep(400000);
+      finger_at(argv[3], 0, 400, 1200, true);
+      finger_at(argv[3], 0, 400, 1000, true);
+      finger_at(argv[3], 0, -1, 0, true);
+      usleep(400000);
+    } else {
+      mouse_to(argv[4], bx, by - 300);
+    }
+    settle(display);
+    expect("the mouse goes on after it", mouse_y < was - 50, 0, 1, 0);
+    mouse_leaves = 0;
+    tap_at(argv[3], (int)bx, (int)by);
+    settle(display);
+    expect("a finger on the bar: the card",
+           (panel_at(panel, width, card_x, card_y) & 0xf0f0f0) == 0, 0, 1, 0);
+    expect("which the window's mouse has nothing to do with", mouse_leaves,
+           left_down, 0, 1);
+    if (by_pad) {
+      tap_at(argv[3], width - 80, 80); /* beside it: closed, and no click */
+      usleep(400000);
+      settle(display);
+      expect("and closes it", panel_at(panel, width, card_x, card_y), left_down,
+             0xff102030u, 1);
+      return failed;
+    }
+    mouse_to(argv[4], cx + 100 * u, cy + 100 * u);
+    settle(display);
+    expect("over the card there is no cursor of Zygone's own",
+           panel_at(panel, width, (int)(cx + 102 * u), (int)(cy + 106 * u)) !=
+               0xffffffffu,
+           mouse_leaves, 1, 0);
+    pad_button(argv[4], 1);
+    pad_button(argv[4], 0);
+    mouse_to(argv[4], width - 60, 60);
+    pad_button(argv[4], 1);
+    pad_button(argv[4], 0);
+    settle(display);
+    expect("a click on it and one beside it: the window's", left_down, left_up,
+           3, 3);
+    expect("and the card stays",
+           (panel_at(panel, width, card_x, card_y) & 0xf0f0f0) == 0, 0, 1, 0);
+    tap_at(argv[3], width - 80, 80);
+    settle(display);
+    wl_keyboard_add_listener(wl_seat_get_keyboard(seat), &keyboard_listener,
+                             NULL);
+    open_keyboard(display, argv[3], width, height, 0, width);
+    for (int i = 0; i < 30 && told_height == height; i++)
+      settle(display);
+    const struct osk_grid g = osk_grid(width / u, false);
+    double kx, kw;
+    osk_slot(&g, OSK_TEN, 0, &kx, &kw);
+    keys_count = 0;
+    mouse_to(argv[4], (kx + kw / 2) * u,
+             height - g.height * u + (g.top[1] + g.tall[1] / 2) * u);
+    pad_button(argv[4], 1);
+    pad_button(argv[4], 0);
+    settle(display);
+    expect("a click on a key of Zygone's keyboard types nothing", keys_count, 0,
+           0, 0);
+    return failed;
+  }
+
   if (moving) {
     /* With a monitor plugged in More has a row that sends the desktop there,
-     * by a finger, and then one that brings it back, by a mouse: run.sh reads
-     * both in the log. There the menu has a tab less, and two rows less. */
+     * by a finger. There a mouse opens Zygone's keyboard, types on it and hides
+     * it, and brings the desktop back: run.sh reads both moves in the log. The
+     * menu there has a tab less, and two rows less. */
     wl_surface_attach(surface, buffer(width, height, 0xff102030, false), 0, 0);
     wl_surface_commit(surface);
     settle(display);
@@ -2058,14 +2142,17 @@ int main(int argc, char **argv) {
     double bx, by, cx, cy;
     menu_button_at(width, height, 0, MENU_RIGHT, MENU_PLACE, &bx, &by);
     menu_card_at(width, height, bx, by, &cx, &cy);
-    for (int i = 0; i < 2; i++) {
+    wl_keyboard_add_listener(wl_seat_get_keyboard(seat), &keyboard_listener,
+                             NULL);
+    for (int i = 0; i < 3; i++) {
       const double tab =
-          (menu_tab_x(MENU_MORE) + menu_tab_x(MENU_MORE - i)) / 2;
-      const double at[3][2] = {{bx, by},
-                               {cx + (tab + MENU_TAB_W / 2.0) * u,
-                                cy + (MENU_TAB_Y + MENU_TAB_H / 2.0) * u},
-                               {cx + (MENU_LIST_X + 260) * u,
-                                cy + (MENU_LIST_Y + MENU_ROW_H * 1.5) * u}};
+          (menu_tab_x(MENU_MORE) + menu_tab_x(MENU_MORE - (i > 0))) / 2;
+      const double at[3][2] = {
+          {bx, by},
+          {cx + (tab + MENU_TAB_W / 2.0) * u,
+           cy + (MENU_TAB_Y + MENU_TAB_H / 2.0) * u},
+          {cx + (MENU_LIST_X + 260) * u,
+           cy + (MENU_LIST_Y + MENU_ROW_H * (i == 1 ? 2.5 : 1.5)) * u}};
       for (int j = 0; j < 3; j++) {
         if (i) {
           mouse_to(argv[4], at[j][0], at[j][1]);
@@ -2076,7 +2163,35 @@ int main(int argc, char **argv) {
         }
         settle(display);
       }
+      if (i != 1)
+        continue;
+      const struct osk_grid g = osk_grid(width / u, false);
+      const double top = height - g.height * u;
+      double x, w;
+      for (int j = 0; j < 30 && told_height == height; j++)
+        settle(display);
+      keys_count = 0;
+      osk_slot(&g, OSK_TEN, 0, &x, &w);
+      mouse_to(argv[4], (x + w / 2) * u, top + (g.top[1] + g.tall[1] / 2) * u);
+      pad_button(argv[4], 1);
+      settle(display);
+      expect("a click on a key", keys_count, keys_got[0], 1, KEY_Q * 2 + 1);
+      pad_button(argv[4], 0);
+      settle(display);
+      expect("until it is let go", keys_count, keys_got[1], 2, KEY_Q * 2);
+      osk_slot(&g, OSK_BOTTOM, 2, &x, &w);
+      mouse_to(argv[4], (x + w / 2) * u, top + (g.top[4] + g.tall[4] / 2) * u);
+      pad_button(argv[4], 1);
+      pad_button(argv[4], 0);
+      for (int j = 0; j < 30 && told_height != height; j++)
+        settle(display);
+      expect("a click on Hide", told_height, 0, height, 0);
     }
+    expect("the cursor of Zygone's own did not come along",
+           panel_at(panel_open(argv[2], width, height), width,
+                    (int)(cx + (MENU_LIST_X + 262) * u),
+                    (int)(cy + (MENU_LIST_Y + MENU_ROW_H * 1.5 + 6) * u)),
+           0, 0xff102030u, 0);
     return failed;
   }
 

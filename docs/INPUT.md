@@ -9,8 +9,8 @@ mode](#the-touchscreen-as-a-touchpad).
 
 ## Zygone's menu
 
-A thin bar sits on the screen's right edge. Tap it, swipe in from it, or click it with a mouse, for a card with
-a tab per setting:
+A thin bar sits on the screen's right edge. Tap it or swipe in from it, for a card with a tab per setting. The
+mouse passes behind both, and only [on a monitor](#on-a-monitor) can it click them:
 
 | Tab | Does |
 |---|---|
@@ -119,7 +119,7 @@ desktop can set its own on top.
 With the desktop [on a monitor](USAGE.md#show) the touchscreen and the volume keys stay Android's, and the desktop
 gets what is plugged in: a mouse, a keyboard, through a hub if the phone has one port. Bluetooth ones too: Zygone
 takes every mouse and keyboard that Linux shows it, so Android has none of them until the desktop is hidden. [Zygone's
-menu](#zygones-menu) works by mouse, and so does its keyboard, if you have none to plug in. It leaves out what is
+menu](#zygones-menu) works by mouse there, and so does its keyboard, if you have none to plug in. It leaves out what is
 the phone's there: Touch, the camera area and Brightness. Volume Down held for 5
 seconds hides the desktop there too.
 

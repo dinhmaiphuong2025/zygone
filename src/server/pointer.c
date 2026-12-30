@@ -115,6 +115,16 @@ static double limit(double value, int size) {
   return value < 0 ? 0 : value > size - 1 ? size - 1 : value;
 }
 
+/* Whether the menu or the keyboard gets the mouse there. Only on a monitor,
+ * which has no touch: on the phone's own screen a finger opens them, and the
+ * mouse passes behind. In touchpad mode a click opened the card, whose every
+ * touch is a tap on it, and so nothing moved the mouse any more. */
+static bool ours_at(const struct server *server) {
+  const struct pointer *pointer = &server->pointer;
+  return server->menu.on && (menu_at(server, pointer->x, pointer->y) ||
+                             osk_at(server, pointer->y));
+}
+
 void pointer_motion(struct server *server, double dx, double dy) {
   struct pointer *pointer = &server->pointer;
   damage_cursor(server);
@@ -125,9 +135,7 @@ void pointer_motion(struct server *server, double dx, double dy) {
   /* The menu and the keyboard are above the guest's cursor, and theirs to
    * press: it hears that the mouse left. */
   const bool ours =
-      pointer->menu || pointer->keys ||
-      (!pointer->buttons &&
-       (menu_at(server, pointer->x, pointer->y) || osk_at(server, pointer->y)));
+      pointer->menu || pointer->keys || (!pointer->buttons && ours_at(server));
   if (ours)
     set_focus(server, NULL);
   menu_pointer(server, ours);
@@ -158,7 +166,7 @@ void pointer_button(struct server *server, uint32_t button, bool down) {
     pointer_motion(server, 0, 0); /* the card may have closed */
     return;
   }
-  if (down && button == BTN_LEFT && !pointer->buttons) {
+  if (down && button == BTN_LEFT && !pointer->buttons && ours_at(server)) {
     pointer->menu = menu_wants(server, pointer->x, pointer->y);
     pointer->keys =
         !pointer->menu && osk_wants(server, PEN_FINGER, pointer->x, pointer->y);

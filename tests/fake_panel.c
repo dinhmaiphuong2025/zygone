@@ -306,17 +306,20 @@ static void leave(void *data) {
   fflush(stdout);
 }
 
-/* MONITOR: one is plugged in. "Move" in the menu goes there and back. */
+/* MONITOR: one is plugged in, and "on" is with the guest there. "Move" in the
+ * menu goes there and back, hidden in between as android.c does it. */
 static bool on_monitor;
 static void opened(void *data) {
   (void)data;
   server_monitor(server, getenv("MONITOR") != NULL, on_monitor);
 }
 static void move(void *data) {
+  server_sleep(server);
   on_monitor = !on_monitor;
   puts(on_monitor ? "moved to the monitor" : "moved to the phone");
   fflush(stdout);
   opened(data);
+  server_show(server);
 }
 
 /* A cursor's layer over a copied picture, which has the cursor in it, is a
@@ -669,6 +672,8 @@ int main(int argc, char **argv) {
     return 1;
   if (getenv("MENU"))
     server_brightness(server, 60);
+  on_monitor = getenv("MONITOR") && !strcmp(getenv("MONITOR"), "on");
+  opened(NULL);
   if (argc >= 7) {
     /* Read and write, so the server never sees the end of the fifo between two
      * writers. */
