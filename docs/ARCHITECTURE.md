@@ -239,15 +239,21 @@ Each display shows one layer stack, a number, and a projection says which part o
 the monitor a stack of Zygone's own, `0x5a47`, with nothing in it but the guest's layer, dot for dot, through
 `setDisplayLayerStack()` and `setDisplayProjection()` of `SurfaceControl.Transaction`. Both are the same in AOSP from
 Android 10 to 17. So Android's mirror is not scaled, covered or stopped: the monitor looks at something else, and
-Android does not know. That has two ends:
+Android does not know. That has three ends:
 
 - **Android writes its own again** when something changes there, such as a phone that turns while it is mirrored.
   `Monitor.watch()` hears of each change from `DisplayManager` and writes Zygone's over it, and does so every two
-  seconds too, for what a phone maker's own display code may do without telling. When the monitor's id has no display
-  any more the cable is out: `SCREEN_UNPLUGGED`, which does what Back to Android does.
+  seconds too, for what a phone maker's own display code may do without telling. When
+  the monitor's id has no display any more the cable is out: `SCREEN_UNPLUGGED`, which does what Back to Android does.
+- **Android turns the monitor off when the phone sleeps,** as it does every display. SurfaceFlinger keeps a power for
+  each, so `Monitor` turns this one on again with `SurfaceControl.setDisplayPowerMode()`, and the phone's own screen
+  stays off. Android tells of the change some milliseconds before it does it, and the monitor is black from its off to
+  Zygone's on: so Zygone writes its on every 5 ms for a while then. A partial wake lock keeps the processor awake,
+  where a guest on the phone holds one for the screen.
 - **Android would never give it back by itself,** since it writes only what changed by its own count. `dumpsys display`
-  prints that count, so `monitor_release()` has it written as it is there, from a process of its own: a stack stays
-  when whoever set it is gone. The file `on-monitor` tells the next daemon of one that was killed meanwhile.
+  prints that count, so `monitor_release()` has it written as it is there, and the monitor turned off if Android has
+  it off, from a process of its own: a stack stays when whoever set it is gone. The file `on-monitor` tells the next
+  daemon of one that was killed meanwhile.
 
 A window of Android's own, such as a `Presentation`, was the other way. The window manager refuses one from a process
 that the activity manager did not start, which the screen process is.
@@ -260,7 +266,7 @@ them to it. The id is made of the monitor's EDID and the port, so the file `moni
 `zygone` takes no touchscreen, no volume key and no hold on the rotation for a monitor, only the mice and keyboards.
 Android's density for one is a television's, so the size in millimetres comes from what the monitor says of itself,
 and is 96 dots an inch where that is missing or makes no sense. The pictures still go by the clock of the phone's own
-panel, `AChoreographer`'s.
+panel, `AChoreographer`'s. While that is off, SurfaceFlinger makes one up, a tick every 16 ms.
 
 A takeover that began during a visit and ends on Volume Down is followed by 5 seconds in which nobody can
 connect, so a desktop that restarts itself does not take the panel right back.

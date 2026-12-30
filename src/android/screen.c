@@ -225,7 +225,8 @@ void monitor_take(long long monitor) { keep_monitor(ON_MONITOR, monitor); }
 long long on_monitor(void) { return kept_monitor(ON_MONITOR); }
 
 /* Android's display manager writes only what changed by its own count, and it
- * never heard of what Zygone wrote. So what it has now is written for it. */
+ * never heard of what Zygone wrote. So what it has now is written for it: off,
+ * while the phone sleeps. */
 void monitor_release(void) {
   const long long on = on_monitor();
   if (!on)
@@ -249,9 +250,10 @@ void monitor_release(void) {
              n[6], n[7], n[8], n[9]) == 4) {
     const pid_t pid = fork();
     if (pid == 0)
-      exec_java(3, (const char *const[]){"zygone.Monitor", id, n[0], n[1], n[2],
-                                         n[3], n[4], n[5], n[6], n[7], n[8],
-                                         n[9], NULL});
+      exec_java(3, (const char *const[]){
+                       "zygone.Monitor", id,
+                       strstr(text, ", state OFF") ? "0" : "1", n[0], n[1],
+                       n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9], NULL});
     if (pid > 0 && wait_child(pid, 200)) { /* app_process takes a second */
       printf("the monitor is Android's again\n");
     } else {

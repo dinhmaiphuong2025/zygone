@@ -106,8 +106,9 @@ it on the panel**.
 - [ ] OpenGL programs inside Xwayland, with Xwayland on the GPU
 - [ ] The S10 and the A16 brought up whole, picture and sound, with nothing but the units and the drop-ins from
       [docs/desktops](docs/desktops), [docs/gpu](docs/gpu) and [docs/sound](docs/sound)
-- [ ] The guest on an external display, while Android keeps the phone's own panel: `zygone show monitor`, one way
-      for every phone, DeX or mirror. Written, and not seen on a phone with a monitor yet
+- [x] The guest on an external display, while Android keeps the phone's own panel: `zygone show monitor`, one way
+      for every phone, DeX or mirror. Seen on the S10 with a television, KDE Plasma included (30 December)
+- [x] That desktop goes on while the phone sleeps. Seen on the S10, black for a moment as it falls asleep (30 December)
 
 ## Later
 

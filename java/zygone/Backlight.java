@@ -37,9 +37,13 @@ final class Backlight {
 
     /** Turns the panel itself on or off. */
     static void power(boolean on) throws ReflectiveOperationException {
+        power(builtInDisplay(), on);
+    }
+
+    static void power(IBinder display, boolean on) throws ReflectiveOperationException {
         Class<?> control = Class.forName("android.view.SurfaceControl");
         control.getMethod("setDisplayPowerMode", IBinder.class, int.class)
-                .invoke(null, builtInDisplay(), on ? 2 : 0); // POWER_MODE_NORMAL, POWER_MODE_OFF
+                .invoke(null, display, on ? 2 : 0); // POWER_MODE_NORMAL, POWER_MODE_OFF
     }
 
     private static boolean surfaceFlinger(int level) {

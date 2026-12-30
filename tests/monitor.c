@@ -78,6 +78,20 @@ static void android_says(const char *text) {
   "flags=0, width=1920, height=1080, fps=75.0}], density 213, 213.0 x 213.0 "  \
   "dpi, touch EXTERNAL, type EXTERNAL, state ON}\n"
 
+/* What the release has a process of its own write. */
+static void given_back(const char *what, const char *wanted) {
+  char java[256] = {0};
+  FILE *file = fopen("java", "r");
+  if (!file || !fgets(java, sizeof(java), file))
+    java[0] = 0;
+  if (file)
+    fclose(file);
+  if (strcmp(java, wanted) != 0) {
+    fprintf(stderr, "%s: got '%s'\n", what, java);
+    failed = 1;
+  }
+}
+
 static struct screen_info read_one(const char *what, bool there) {
   struct screen_info screen = {0};
   expect(what, monitor_read(&screen, ANY_MONITOR), there);
@@ -122,7 +136,6 @@ int main(int argc, char **argv) {
   expect("its rate", s.hz, 144);
   expect("its size", s.width_mm, 598);
 
-  char java[256] = {0};
   monitor_release();
   expect("a monitor that was not taken is left alone", access("java", F_OK),
          -1);
@@ -130,16 +143,20 @@ int main(int argc, char **argv) {
   expect("taken", on_monitor(), 4619827551948);
   monitor_release();
   expect("and given back", on_monitor(), 0);
-  FILE *file = fopen("java", "r");
-  if (!file || !fgets(java, sizeof(java), file))
-    java[0] = 0;
-  if (file)
-    fclose(file);
-  if (strcmp(java, "zygone.Monitor 4619827551948 2 1 0 0 1080 2280 939 0 1621 "
-                   "1440") != 0) {
-    fprintf(stderr, "Android's own values, written back: got '%s'\n", java);
-    failed = 1;
-  }
+  given_back("Android's own values, written back",
+             "zygone.Monitor 4619827551948 1 2 1 0 0 1080 2280 939 0 1621 "
+             "1440");
+
+  /* As a Galaxy S10 on Android 15 has it in its sleep, with the same place. */
+  char asleep[] = FIFTEEN;
+  memcpy(strstr(asleep, "state ON}"), "state OFF", 9);
+  memcpy(strstr(asleep, "Stack=2"), "Stack=0", 7);
+  android_says(asleep);
+  monitor_take(s.monitor);
+  monitor_release();
+  given_back("off, while the phone sleeps",
+             "zygone.Monitor 4619827551948 0 0 1 0 0 1080 2280 939 0 1621 "
+             "1440");
 
   unlink("java");
   monitor_take(s.monitor);

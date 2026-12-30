@@ -199,8 +199,10 @@ Move in [the menu's More](INPUT.md#zygones-menu) does the same, there and back.
 - **Mouse and keyboard:** any that are plugged in are the desktop's while it is shown. See
   [Touch, mouse and keyboard](INPUT.md#on-a-monitor).
 - **`rotate` and `scale` are kept apart for the monitor,** so what suits the phone stays as it was.
-- **The phone's screen stays on meanwhile,** as Zygone keeps it on for a desktop on the phone too. The power key is
-  Android's.
+- **The phone can sleep meanwhile,** by its power key or by itself after a while, and the desktop stays on the monitor
+  with its mouse and keyboard. Those do not wake the phone or keep it awake. Android turns the monitor off with the
+  phone and Zygone turns it on again at once, so the picture may blink. The processor stays awake for as long as the
+  desktop is on the monitor.
 
 Zygone remembers the last monitor a desktop was moved to, and never moves one by itself:
 

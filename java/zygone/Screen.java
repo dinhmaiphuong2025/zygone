@@ -386,25 +386,24 @@ public final class Screen {
     private static Context context; // the system's: there is no app
 
     /**
-     * Android gets no touches while the guest is shown, and would turn the panel off, and by its defaults a
-     * monitor with it.
+     * Android gets no touches while the guest is shown, and would turn the panel off. Beside a monitor it may:
+     * the phone can sleep there, and only its processor has to go on. Monitor keeps the picture.
      */
     @SuppressWarnings("deprecation") // the replacement is a window flag, and there is no window
     private static void stayAwake() {
         try {
-            if (awake != null) { // shown again after hide()
-                awake.acquire();
-                return;
+            if (context == null) {
+                Looper.prepareMainLooper();
+                Class<?> thread = Class.forName("android.app.ActivityThread");
+                Object main = thread.getMethod("systemMain").invoke(null);
+                context = (Context) thread.getMethod("getSystemContext").invoke(main);
             }
-            Looper.prepareMainLooper();
-            Class<?> thread = Class.forName("android.app.ActivityThread");
-            Object main = thread.getMethod("systemMain").invoke(null);
-            context = (Context) thread.getMethod("getSystemContext").invoke(main);
-            awake = ((PowerManager) context.getSystemService(Context.POWER_SERVICE)).newWakeLock(
-                    PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "zygone:screen");
+            awake = ((PowerManager) context.getSystemService(Context.POWER_SERVICE)).newWakeLock(monitor != 0
+                    ? PowerManager.PARTIAL_WAKE_LOCK
+                    : PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "zygone:screen");
             awake.acquire(); // until this process ends, or hide()
         } catch (ReflectiveOperationException | RuntimeException e) {
-            System.err.println("the panel may turn itself off: " + e);
+            System.err.println("the phone may fall asleep: " + e);
         }
     }
 }
