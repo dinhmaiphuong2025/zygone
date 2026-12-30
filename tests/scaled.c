@@ -500,10 +500,21 @@ static void settle(struct wl_display *display) {
   }
 }
 
+/* The kernel stamps each. What is sent here is 50 ms after the one before, plus
+ * what its own time says. */
 static void send_events(const char *path, const struct input_event *events,
                         size_t bytes) {
+  static int64_t ms;
+  struct input_event stamped[bytes / sizeof(*events)];
+  for (size_t i = 0; i < bytes / sizeof(*events); i++) {
+    const int64_t at = ms + events[i].input_event_usec / 1000;
+    stamped[i] = events[i];
+    stamped[i].input_event_sec = at / 1000;
+    stamped[i].input_event_usec = at % 1000 * 1000;
+  }
+  ms += 50 + events[bytes / sizeof(*events) - 1].input_event_usec / 1000;
   const int fd = open(path, O_WRONLY | O_CLOEXEC);
-  if (fd < 0 || write(fd, events, bytes) != (ssize_t)bytes)
+  if (fd < 0 || write(fd, stamped, bytes) != (ssize_t)bytes)
     perror(path);
   close(fd);
 }
@@ -567,6 +578,22 @@ static void pad_button(const char *path, int down) {
       {.type = EV_KEY, .code = BTN_LEFT, .value = down},
       {.type = EV_SYN, .code = SYN_REPORT}};
   send_events(path, press, sizeof(press));
+}
+
+/* A mouse's button that changes at these ms, down first, all read at once. The
+ * mouse moves with each change. */
+static void button_at(const char *path, int count, const int ms[]) {
+  struct input_event events[24];
+  for (int i = 0; i < count; i++) {
+    const struct input_event one[] = {
+        {.type = EV_REL, .code = REL_X, .value = i % 2 ? 2 : -2},
+        {.type = EV_KEY, .code = BTN_LEFT, .value = !(i % 2)},
+        {.type = EV_SYN, .code = SYN_REPORT}};
+    memcpy(events + 3 * i, one, sizeof(one));
+    for (int e = 3 * i; e < 3 * i + 3; e++)
+      events[e].input_event_usec = ms[i] * 1000;
+  }
+  send_events(path, events, (size_t)count * 3 * sizeof(events[0]));
 }
 
 /* A pen's packet, in the glass's pixels from its very top: PEN in
@@ -2049,6 +2076,31 @@ int main(int argc, char **argv) {
       settle(display);
     }
     expect("and the next one is the window's", left_down, left_up, 1, 1);
+
+    /* A worn button bounces: one click came as two, which opened the card and
+     * closed it. */
+    button_at(argv[4], 8, (const int[]){0, 4, 8, 90, 94, 98, 114, 118});
+    settle(display);
+    expect("a click that bounces is one", left_down, left_up, 2, 2);
+    button_at(argv[4], 4, (const int[]){0, 40, 80, 120});
+    settle(display);
+    expect("a fast double click is two", left_down, left_up, 4, 4);
+    button_at(argv[4], 4, (const int[]){0, 200, 205, 400});
+    settle(display);
+    expect("a button that lets go while it is held, once", left_down, left_up,
+           6, 6);
+    button_at(argv[4], 4, (const int[]){0, 200, 205, 400});
+    settle(display);
+    expect("is known from then on", left_down, left_up, 7, 7);
+    button_at(argv[4], 4, (const int[]){0, 40, 80, 120});
+    settle(display);
+    expect("and its double click is still two", left_down, left_up, 9, 9);
+    mouse_to(argv[4], lx, ly);
+    button_at(argv[4], 4, (const int[]){0, 90, 94, 98});
+    settle(display);
+    expect("a click that bounces on the handle: the card stays",
+           (panel_at(panel, zoomed_w, probe_x, probe_y) & 0xf0f0f0) == 0, 0, 1,
+           0);
     return failed;
   }
 

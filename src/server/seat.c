@@ -5,6 +5,7 @@
 
 #include <errno.h>
 #include <linux/input.h>
+#include <poll.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -547,6 +548,14 @@ static void pen_event(struct server *server, int fd, struct pen_device *pen,
 
 /* Keyboards, mice, touchpads and pens */
 
+/* A worn switch bounces: one click came as two, and the second closed the card
+ * that the first had opened. libinput's way and numbers: a change is told at
+ * once, and what comes within BOUNCE_MS after it only once it has held for as
+ * long. Such a switch may also let go for a moment while it is held. After the
+ * first time that is seen, a mouse's release waits HELD_MS. */
+#define BOUNCE_MS 25
+#define HELD_MS 12
+
 struct device {
   struct server *server;
   struct wl_event_source *source;
@@ -554,6 +563,15 @@ struct device {
   int fd, dx, dy, down, right; /* moved and scrolled, in this packet */
   struct touch_device *touch;  /* a touchpad's fingers, else NULL */
   struct pen_device *pen;      /* a pen's state, else NULL */
+  struct {
+    struct wl_event_source *timer; /* only a mouse's */
+    uint16_t code;                 /* the one that is waited for, else 0 */
+    bool down, told;               /* what it says, and what was told of it */
+    bool back;                     /* down again within HELD_MS */
+    bool worn;                     /* lets go while it is held */
+    int64_t from;                  /* its last change, by the kernel's clock */
+    int ms;                        /* how long that has to hold */
+  } button;
 };
 
 static void device_free(struct device *device) {
@@ -565,6 +583,8 @@ static void device_free(struct device *device) {
   if (device->pen)
     pen_release(device->server, device->pen);
   free(device->pen);
+  if (device->button.timer)
+    wl_event_source_remove(device->button.timer);
   wl_event_source_remove(device->source);
   wl_list_remove(&device->link);
   close(device->fd);
@@ -576,6 +596,63 @@ static void device_move(struct device *device) {
     pointer_motion(device->server, device->dx * device->server->pointer.speed,
                    device->dy * device->server->pointer.speed);
   device->dx = device->dy = 0;
+}
+
+static void button_waits(struct device *device, int64_t from, int ms) {
+  device->button.from = from;
+  device->button.ms = ms;
+  wl_event_source_timer_update(device->button.timer, ms);
+}
+
+/* What the button says has held. */
+static void button_settles(struct device *device) {
+  const uint16_t code = device->button.code;
+  const bool down = device->button.down;
+  if (!code || down == device->button.told) {
+    device->button.code = 0;
+    return;
+  }
+  device->button.worn |= down && device->button.back;
+  device->button.told = down;
+  pointer_button(device->server, code, down);
+  pointer_frame(device->server);
+  button_waits(device, device->button.from + device->button.ms, BOUNCE_MS);
+}
+
+static int button_time(void *data) {
+  struct device *device = data;
+  /* libwayland runs timers first, and what was said in time may still wait. */
+  struct pollfd came = {.fd = device->fd, .events = POLLIN};
+  if (poll(&came, 1, 0) > 0 && came.revents & POLLIN)
+    wl_event_source_timer_update(device->button.timer, 1);
+  else
+    button_settles(device);
+  return 0;
+}
+
+static void button_event(struct device *device, uint16_t code, bool down,
+                         int64_t at) {
+  if (!device->button.timer) { /* a keyboard's */
+    pointer_button(device->server, code, down);
+    return;
+  }
+  if (device->button.code == code) {
+    if (device->button.down == down)
+      return;
+    device->button.back = down && at - device->button.from < HELD_MS;
+    device->button.down = down;
+    button_waits(device, at, BOUNCE_MS);
+    return;
+  }
+  button_settles(device); /* another one's: it waits no longer */
+  const bool wait = !down && device->button.worn;
+  device->button.code = code;
+  device->button.down = down;
+  device->button.told = down != wait;
+  device->button.back = false;
+  if (!wait)
+    pointer_button(device->server, code, down);
+  button_waits(device, at, wait ? HELD_MS : BOUNCE_MS);
 }
 
 /* A device is gone, or missed something. Which keys were its own is not kept,
@@ -591,7 +668,15 @@ static void let_go(struct server *server) {
 static void device_event(struct device *device,
                          const struct input_event *event) {
   struct server *server = device->server;
+  const int64_t at =
+      (int64_t)event->input_event_sec * 1000 + event->input_event_usec / 1000;
+  /* By their own times: after a picture that took long to copy, many wait. A
+   * clock that was set back counts as over. */
+  while (device->button.code &&
+         (uint64_t)(at - device->button.from) >= (uint64_t)device->button.ms)
+    button_settles(device);
   if (event->type == EV_SYN && event->code == SYN_DROPPED) {
+    device->button.code = 0;
     let_go(server);
   } else if (event->type == EV_SYN && event->code == SYN_REPORT) {
     device_move(device);
@@ -610,7 +695,7 @@ static void device_event(struct device *device,
   } else if (event->type == EV_KEY && event->code >= BTN_MOUSE &&
              event->code < BTN_JOYSTICK) {
     device_move(device);
-    pointer_button(server, event->code, event->value != 0);
+    button_event(device, event->code, event->value != 0, at);
   } else if (event->type == EV_KEY && event->value != 2) {
     keyboard_key(server, event->code,
                  event->value != 0); /* 2: clients repeat */
@@ -659,8 +744,12 @@ static struct device *add_device(struct server *server, int fd) {
 
 bool server_add_device(struct server *server, int fd, bool keyboard,
                        bool mouse) {
-  if (!add_device(server, fd))
+  struct device *device = add_device(server, fd);
+  if (!device)
     return false;
+  if (mouse) /* without one it is told all at once */
+    device->button.timer =
+        wl_event_loop_add_timer(server->loop, button_time, device);
   add_capabilities(server, (keyboard ? WL_SEAT_CAPABILITY_KEYBOARD : 0) |
                                (mouse ? WL_SEAT_CAPABILITY_POINTER : 0));
   return true;
@@ -772,6 +861,7 @@ void seat_release_all(struct server *server) {
       lift_all(device->touch);
     if (device->pen)
       pen_release(server, device->pen);
+    device->button.code = 0;
   }
   osk_release(server);
   keyboard_release_all(server);

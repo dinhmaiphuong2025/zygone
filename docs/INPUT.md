@@ -112,7 +112,7 @@ where the pointer is.
 ## A USB mouse or keyboard
 
 Plug it in, before or while the desktop runs. Zygone takes it until the visit ends. The layout is US; the
-desktop can set its own on top.
+desktop can set its own on top. A mouse whose worn button counts one click as two is put right.
 
 ## On a monitor
 
