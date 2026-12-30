@@ -75,6 +75,7 @@ void keyboard_key(struct server *s, uint32_t code, bool down) {
 void keyboard_caps(struct server *s, bool on) { (void)s, (void)on; }
 void server_damage_all(struct server *s) { (void)s; }
 void shell_resized(struct server *s) { (void)s; }
+void pointer_covered(struct server *s) { (void)s; }
 static void setting(void *data, int kind, int value) {
   (void)data;
   if (kind == CONTROL_BRIGHTNESS)

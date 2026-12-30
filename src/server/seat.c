@@ -141,6 +141,7 @@ static void end_pad_packet(struct touch_device *device) {
   if (used)
     add_capabilities(server, WL_SEAT_CAPABILITY_POINTER);
   if (used && (!server->pointer.visible || !server->pointer.focus)) {
+    server->pointer.behind = false;
     pointer_motion(server, 0, 0); /* a scroll may come first */
     pointer_frame(server);
   }
@@ -491,6 +492,7 @@ static void end_pen_packet(struct server *server, struct pen_device *pen) {
       osk_lift(server, PEN_FINGER);
     pen->ours = tip;
   } else {
+    server->pointer.behind = true;
     pointer_motion(server, x - server->pointer.x, y - server->pointer.y);
     for (int i = 0; i < 3; i++)
       pen_hold(server, pen, i, near && pen->keys[i]);
@@ -592,10 +594,18 @@ static void device_free(struct device *device) {
 }
 
 static void device_move(struct device *device) {
-  if (device->dx || device->dy)
-    pointer_motion(device->server, device->dx * device->server->pointer.speed,
-                   device->dy * device->server->pointer.speed);
+  struct pointer *pointer = &device->server->pointer;
+  if (device->dx || device->dy) {
+    pointer->behind = false;
+    pointer_motion(device->server, device->dx * pointer->speed,
+                   device->dy * pointer->speed);
+  }
   device->dx = device->dy = 0;
+}
+
+static void press(struct device *device, uint16_t code, bool down) {
+  device->server->pointer.behind = false;
+  pointer_button(device->server, code, down);
 }
 
 static void button_waits(struct device *device, int64_t from, int ms) {
@@ -614,7 +624,7 @@ static void button_settles(struct device *device) {
   }
   device->button.worn |= down && device->button.back;
   device->button.told = down;
-  pointer_button(device->server, code, down);
+  press(device, code, down);
   pointer_frame(device->server);
   button_waits(device, device->button.from + device->button.ms, BOUNCE_MS);
 }
@@ -633,7 +643,7 @@ static int button_time(void *data) {
 static void button_event(struct device *device, uint16_t code, bool down,
                          int64_t at) {
   if (!device->button.timer) { /* a keyboard's */
-    pointer_button(device->server, code, down);
+    press(device, code, down);
     return;
   }
   if (device->button.code == code) {
@@ -651,7 +661,7 @@ static void button_event(struct device *device, uint16_t code, bool down,
   device->button.told = down != wait;
   device->button.back = false;
   if (!wait)
-    pointer_button(device->server, code, down);
+    press(device, code, down);
   button_waits(device, at, wait ? HELD_MS : BOUNCE_MS);
 }
 
@@ -821,6 +831,8 @@ void server_touchpad(struct server *server, bool on) {
   pad->on = on;
   if (on) {
     add_capabilities(server, WL_SEAT_CAPABILITY_POINTER);
+    if (!server->pointer.visible) /* by no mouse, that is */
+      server->pointer.behind = true;
     pointer_motion(server, 0, 0); /* so it is seen where it is */
     pointer_frame(server);
   }

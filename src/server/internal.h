@@ -41,6 +41,8 @@ struct pointer {
   double x, y;              /* on the panel */
   double speed;             /* pixels for one step of the mouse */
   bool visible;             /* not while fingers are used */
+  bool behind;              /* the touchscreen or a pen moved it: it passes
+                             * behind Zygone's menu, which those tap */
   uint32_t buttons;         /* that are down, from BTN_MOUSE */
   bool menu, keys;          /* the left one went down on Zygone's menu, or
                              * on its keyboard */
@@ -526,6 +528,8 @@ void pointer_wheel(struct server *server, int down, int right);
 void pointer_scroll(struct server *server, double x, double y);
 void pointer_frame(struct server *server);
 void pointer_release_all(struct server *server);
+/* What covers the guest's cursor came or went. */
+void pointer_covered(struct server *server);
 void pointer_hide(struct server *server);
 
 /* menu.c: Zygone's own settings, over the guest, for a finger. */

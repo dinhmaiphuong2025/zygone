@@ -759,6 +759,7 @@ void menu_draw(struct server *server) {
     panel->menu(panel, NULL, 0, 0, 0, 0, 1);
   }
   draw_handle(server);
+  pointer_covered(server); /* a finger may close what the mouse is on */
 }
 
 /* An arrow, its tip where the mouse is. */

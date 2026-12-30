@@ -57,12 +57,12 @@ static void focus_gone(struct wl_listener *listener, void *data) {
   pointer->buttons = 0;
 }
 
-/* Over Zygone's keyboard on a monitor the guest's mouse is at the edge above
- * it, where the windows end. */
+/* Over Zygone's keyboard the guest's mouse is at the edge above it, where the
+ * windows end. */
 static double guest_y(const struct server *server) {
   const double y = server->pointer.y,
                most = server->panel->height - osk_height(server) - 1;
-  return server->menu.on && y > most ? most : y;
+  return !server->pointer.behind && y > most ? most : y;
 }
 
 /* From the panel to the units of the surface under the mouse. */
@@ -124,14 +124,28 @@ static double limit(double value, int size) {
   return value < 0 ? 0 : value > size - 1 ? size - 1 : value;
 }
 
-/* Whether the menu or the keyboard gets the mouse there. Only on a monitor,
- * which has no touch: on the phone's own screen a finger opens them, and the
- * mouse passes behind. In touchpad mode a click opened the card, whose every
- * touch is a tap on it, and so nothing moved the mouse any more. */
+/* Whether the menu or the keyboard gets the mouse there. Not one that the
+ * touchscreen moves: a click opened the card, whose every touch is a tap on it,
+ * and so nothing moved the mouse any more. */
 static bool ours_at(const struct server *server) {
   const struct pointer *pointer = &server->pointer;
-  return server->menu.on && (menu_at(server, pointer->x, pointer->y) ||
-                             osk_at(server, pointer->y));
+  return !pointer->behind && (menu_at(server, pointer->x, pointer->y) ||
+                              osk_at(server, pointer->y));
+}
+
+/* The guest hears of the mouse everywhere: one that draws its cursor into its
+ * own picture left it standing where the mouse went onto Zygone's, a second
+ * cursor. What is pressed there it does not hear. Zygone's own cursor is only
+ * where something covers the guest's. */
+void pointer_covered(struct server *server) {
+  const struct pointer *pointer = &server->pointer;
+  const bool was = server->menu.pointer;
+  menu_pointer(server, pointer->visible && !pointer->behind &&
+                           !pointer->buttons &&
+                           (menu_covers(server, pointer->x, pointer->y) ||
+                            osk_at(server, pointer->y)));
+  if (was != (server->menu.pointer != 0))
+    damage_cursor(server); /* the guest's is seen again, or no longer */
 }
 
 void pointer_motion(struct server *server, double dx, double dy) {
@@ -141,13 +155,7 @@ void pointer_motion(struct server *server, double dx, double dy) {
   pointer->x = limit(pointer->x + dx, server->panel->width);
   pointer->y = limit(pointer->y + dy, server->panel->height);
   damage_cursor(server);
-  /* The guest hears of the mouse everywhere: one that draws its cursor into its
-   * own picture left it standing where the mouse went onto Zygone's, a second
-   * cursor. What is pressed there it does not hear. Zygone's own cursor is only
-   * where something covers the guest's. */
-  menu_pointer(server, server->menu.on && !pointer->buttons &&
-                           (menu_covers(server, pointer->x, pointer->y) ||
-                            osk_at(server, pointer->y)));
+  pointer_covered(server);
   if (pointer->menu)
     menu_finger(server, true, pointer->x, pointer->y);
   /* While a button is down, all goes to where it went down. */

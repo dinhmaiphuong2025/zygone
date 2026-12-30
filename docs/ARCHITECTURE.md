@@ -373,12 +373,13 @@ on a phone with a render node.
   handle on the glass's edge, `panel->button`, and the card it opens, `panel->menu`. They are drawn with
   `draw.c`'s shapes and the splash's font, premultiplied, and moving the handle only moves its layer. `seat.c` gives
   them a finger that goes down on them before the guest or the touchpad sees one, because a guest that turned
-  or scaled itself may have broken its own touch (`docs/research/guest-rotation.md`). On a monitor, which has no
-  touch, `pointer.c` gives them a mouse's buttons too. The guest still hears where the mouse is, as one that draws its
+  or scaled itself may have broken its own touch (`docs/research/guest-rotation.md`). `pointer.c` gives
+  them the buttons of a mouse and of a real touchpad too. The guest still hears where the mouse is, as one that draws its
   cursor into its own picture (Weston, Sway without a cursor plane) would leave it standing at the last place it heard
   of. Over the card and the keyboard, which cover the guest's cursor, `menu_pointer()` shows an arrow of Zygone's own on
-  a layer above them all, `panel->pointer`, and a cursor surface of the guest's is left out. On the phone's
-  own screen the mouse is the guest's everywhere and passes behind them. A key asks for a
+  a layer above them all, `panel->pointer`, and a cursor surface of the guest's is left out. One that the
+  touchscreen or a pen moves is the guest's everywhere and passes behind them (`pointer.behind`): in touchpad mode a
+  click opened the card, whose every touch is a tap on it, and nothing moved the mouse any more. A key asks for a
   setting the way a line in the control pipe does, and the change comes back the same way. Where the handle
   was put is kept as a setting too.
 

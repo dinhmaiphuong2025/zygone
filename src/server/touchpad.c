@@ -135,6 +135,11 @@ static const struct step {
     /* TAP_DEAD: until the last finger lifts, see tap_event(). */
 };
 
+/* Before it moves or presses the mouse. */
+static void takes(struct pad *pad) {
+  pad->server->pointer.behind = pad == &pad->server->pad;
+}
+
 static void let_go(struct pad *pad) {
   if (!pad->button)
     return;
@@ -146,6 +151,7 @@ static void let_go(struct pad *pad) {
 static void press(struct pad *pad, uint32_t button) {
   let_go(pad);
   pad->button = button;
+  takes(pad);
   pointer_button(pad->server, button, true);
   pointer_frame(pad->server);
 }
@@ -377,6 +383,7 @@ static void motion_step(struct pad *pad, double dx, double dy) {
     /* A finger that hardly moves goes on holding, and moves the mouse. */
     if (pad->motion != MOTION_MOUSE && moved(pad, pad->first) >= STILL_MM)
       motion_begin(pad, MOTION_MOUSE);
+    takes(pad);
     pointer_motion(pad->server, dx * speed, dy * speed);
     pointer_frame(pad->server);
     return;
@@ -442,6 +449,7 @@ static bool clicks(struct pad *pad, int down) {
                : down == 2 && side_by_side(pad) ? BTN_RIGHT
                                                 : BTN_LEFT;
     pad->clicks[i] = pad->keys[i] ? button : 0;
+    takes(pad);
     pointer_button(pad->server, button, pad->keys[i]);
     pointer_frame(pad->server);
   }

@@ -149,11 +149,11 @@ check "More with a monitor plugged in: Move sends the desktop there, a mouse typ
 check "the server ends after it" ended
 check "both were asked for, once each" sh -c 'test "$(grep "^moved" "$1")" = "moved to the monitor
 moved to the phone"' - "$T/log"
-MENU=1 TOUCHPAD=1 server
-check "the menu on the phone, in touchpad mode: the mouse passes behind it, and goes on after a click there" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H behind pad
+MENU=1 TOUCHPAD=1 PAD=$T/pad server
+check "the menu in touchpad mode: the touchscreen's mouse passes behind it and goes on after a click there, and a real mouse and touchpad use it" timeout 40 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H behind "$T/pad"
 check "the server ends after it" ended
 MENU=1 server
-check "the menu and the keyboard on the phone: a mouse passes behind them, and a finger opens them" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H behind
+check "the menu on the phone: its handle, a tap, Turn right, Close, by a finger and a mouse, and the window hears none of it" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H menu
 check "the server ends after it" ended
 MENU=1 MONITOR=on server
 check "the menu on a monitor: its handle, a tap, Turn right, Close, by a finger and a mouse, and the window hears none of it" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H menu
