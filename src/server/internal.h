@@ -539,7 +539,9 @@ bool menu_wants(struct server *server, double x, double y);
 bool menu_at(const struct server *server, double x, double y);
 /* A finger that the menu took moved, or lifted when down is false. */
 void menu_finger(struct server *server, bool down, double x, double y);
-/* The mouse is over what is Zygone's, where the guest shows no cursor: ours. */
+/* Whether the card is there: the guest's cursor is not seen under it. */
+bool menu_covers(const struct server *server, double x, double y);
+/* The mouse is where the guest's cursor is not seen: ours is, or not. */
 void menu_pointer(struct server *server, bool on);
 /* Or it was taken away: no tap, and a handle that was held goes back. */
 void menu_cancel(struct server *server);

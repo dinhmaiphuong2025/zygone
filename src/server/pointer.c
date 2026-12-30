@@ -57,14 +57,23 @@ static void focus_gone(struct wl_listener *listener, void *data) {
   pointer->buttons = 0;
 }
 
+/* Over Zygone's keyboard on a monitor the guest's mouse is at the edge above
+ * it, where the windows end. */
+static double guest_y(const struct server *server) {
+  const double y = server->pointer.y,
+               most = server->panel->height - osk_height(server) - 1;
+  return server->menu.on && y > most ? most : y;
+}
+
 /* From the panel to the units of the surface under the mouse. */
 static wl_fixed_t focus_x(const struct pointer *pointer) {
   return wl_fixed_from_double((pointer->x - pointer->focus_x) /
                               pointer->focus_scale);
 }
 
-static wl_fixed_t focus_y(const struct pointer *pointer) {
-  return wl_fixed_from_double((pointer->y - pointer->focus_y) /
+static wl_fixed_t focus_y(const struct server *server) {
+  const struct pointer *pointer = &server->pointer;
+  return wl_fixed_from_double((guest_y(server) - pointer->focus_y) /
                               pointer->focus_scale);
 }
 
@@ -72,7 +81,7 @@ static void send_enter(struct server *server, struct wl_resource *resource) {
   const struct pointer *pointer = &server->pointer;
   wl_pointer_send_enter(resource, wl_display_next_serial(server->display),
                         pointer->focus->resource, focus_x(pointer),
-                        focus_y(pointer));
+                        focus_y(server));
   if (wl_resource_get_version(resource) >= WL_POINTER_FRAME_SINCE_VERSION)
     wl_pointer_send_frame(resource);
 }
@@ -132,24 +141,22 @@ void pointer_motion(struct server *server, double dx, double dy) {
   pointer->x = limit(pointer->x + dx, server->panel->width);
   pointer->y = limit(pointer->y + dy, server->panel->height);
   damage_cursor(server);
-  /* The menu and the keyboard are above the guest's cursor, and theirs to
-   * press: it hears that the mouse left. */
-  const bool ours =
-      pointer->menu || pointer->keys || (!pointer->buttons && ours_at(server));
-  if (ours)
-    set_focus(server, NULL);
-  menu_pointer(server, ours);
+  /* The guest hears of the mouse everywhere: one that draws its cursor into its
+   * own picture left it standing where the mouse went onto Zygone's, a second
+   * cursor. What is pressed there it does not hear. Zygone's own cursor is only
+   * where something covers the guest's. */
+  menu_pointer(server, server->menu.on && !pointer->buttons &&
+                           (menu_covers(server, pointer->x, pointer->y) ||
+                            osk_at(server, pointer->y)));
   if (pointer->menu)
     menu_finger(server, true, pointer->x, pointer->y);
-  if (ours)
-    return;
   /* While a button is down, all goes to where it went down. */
   if (!pointer->buttons)
-    set_focus(server, placed_at(server, pointer->x, pointer->y));
+    set_focus(server, placed_at(server, pointer->x, guest_y(server)));
   struct wl_resource *p;
   FOR_EACH_POINTER(p, pointer)
   wl_pointer_send_motion(p, (uint32_t)now_ms(), focus_x(pointer),
-                         focus_y(pointer));
+                         focus_y(server));
 }
 
 void pointer_button(struct server *server, uint32_t button, bool down) {
@@ -166,7 +173,9 @@ void pointer_button(struct server *server, uint32_t button, bool down) {
     pointer_motion(server, 0, 0); /* the card may have closed */
     return;
   }
-  if (down && button == BTN_LEFT && !pointer->buttons && ours_at(server)) {
+  if (down && !pointer->buttons && ours_at(server)) {
+    if (button != BTN_LEFT)
+      return;
     pointer->menu = menu_wants(server, pointer->x, pointer->y);
     pointer->keys =
         !pointer->menu && osk_wants(server, PEN_FINGER, pointer->x, pointer->y);
@@ -196,6 +205,8 @@ void pointer_wheel(struct server *server, int down, int right) {
   const int steps[] = {[WL_POINTER_AXIS_VERTICAL_SCROLL] = down,
                        [WL_POINTER_AXIS_HORIZONTAL_SCROLL] = right};
   struct wl_resource *p;
+  if (server->menu.pointer) /* over Zygone's card or keyboard */
+    return;
   FOR_EACH_POINTER(p, &server->pointer) {
     const bool knows =
         wl_resource_get_version(p) >= WL_POINTER_AXIS_DISCRETE_SINCE_VERSION;
@@ -216,6 +227,8 @@ void pointer_wheel(struct server *server, int down, int right) {
 
 void pointer_scroll(struct server *server, double x, double y) {
   struct wl_resource *p;
+  if (server->menu.pointer && (x != 0 || y != 0))
+    return;
   FOR_EACH_POINTER(p, &server->pointer) {
     const bool knows =
         wl_resource_get_version(p) >= WL_POINTER_AXIS_SOURCE_SINCE_VERSION;
@@ -249,6 +262,7 @@ void pointer_release_all(struct server *server) {
     osk_cancel(server, PEN_FINGER);
   server->pointer.menu = server->pointer.keys = false;
   menu_pointer(server, false);
+  damage_cursor(server); /* the guest's is seen again */
   for (uint32_t i = 0; i < 16; i++)
     if (server->pointer.buttons >> i & 1)
       pointer_button(server, BTN_MOUSE + i, false);

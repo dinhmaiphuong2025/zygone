@@ -374,8 +374,10 @@ on a phone with a render node.
   `draw.c`'s shapes and the splash's font, premultiplied, and moving the handle only moves its layer. `seat.c` gives
   them a finger that goes down on them before the guest or the touchpad sees one, because a guest that turned
   or scaled itself may have broken its own touch (`docs/research/guest-rotation.md`). On a monitor, which has no
-  touch, `pointer.c` does the same with a mouse: over these layers the guest is told that the mouse left, so its cursor
-  goes, and `menu_pointer()` shows an arrow of Zygone's own on a layer above them all, `panel->pointer`. On the phone's
+  touch, `pointer.c` gives them a mouse's buttons too. The guest still hears where the mouse is, as one that draws its
+  cursor into its own picture (Weston, Sway without a cursor plane) would leave it standing at the last place it heard
+  of. Over the card and the keyboard, which cover the guest's cursor, `menu_pointer()` shows an arrow of Zygone's own on
+  a layer above them all, `panel->pointer`, and a cursor surface of the guest's is left out. On the phone's
   own screen the mouse is the guest's everywhere and passes behind them. A key asks for a
   setting the way a line in the control pipe does, and the change comes back the same way. Where the handle
   was put is kept as a setting too.

@@ -2001,22 +2001,40 @@ int main(int argc, char **argv) {
     wl_pointer_add_listener(wl_seat_get_pointer(seat), &pointer_listener, NULL);
     mouse_to(argv[4], zoomed_w - 60, 60);
     settle(display);
-    const int arrow_x = (int)(zoomed_w - 60 + 2 * u),
-              arrow_y = (int)(60 + 6 * u);
-    expect("the cursor over the menu is Zygone's own",
+    expect("no cursor of Zygone's own beside the card",
+           panel_at(panel, zoomed_w, (int)(zoomed_w - 60 + 2 * u),
+                    (int)(60 + 6 * u)) == 0xff102030u,
+           0, 1, 0);
+    mouse_leaves = 0;
+    mouse_to(argv[4], cx + 100 * u, cy + 100 * u);
+    settle(display);
+    const int arrow_x = (int)(cx + 102 * u), arrow_y = (int)(cy + 106 * u);
+    expect("on the card there is one",
            panel_at(panel, zoomed_w, arrow_x, arrow_y) == 0xffffffffu, 0, 1, 0);
+    const struct input_event more_of_it[] = {
+        {.type = EV_KEY, .code = BTN_RIGHT, .value = 1},
+        {.type = EV_KEY, .code = BTN_RIGHT, .value = 0},
+        {.type = EV_REL, .code = REL_WHEEL, .value = 1},
+        {.type = EV_SYN, .code = SYN_REPORT}};
+    send_events(argv[4], more_of_it, sizeof(more_of_it));
+    settle(display);
+    expect("and the window hears no other button, and no wheel", right_down,
+           wheel, 0, 0);
+    mouse_to(argv[4], zoomed_w - 60, 60);
+    settle(display);
+    expect("off it that one goes",
+           panel_at(panel, zoomed_w, arrow_x, arrow_y) != 0xffffffffu, 0, 1, 0);
+    const double was = mouse_x;
     pad_button(argv[4], 1);
     pad_button(argv[4], 0);
     settle(display);
-    expect("and gone from the window's",
-           panel_at(panel, zoomed_w, arrow_x, arrow_y) == 0xff102030u, 0, 1, 0);
     expect("a click beside the card closes it",
            panel_at(panel, zoomed_w, probe_x, probe_y), 0, 0xff102030u, 0);
-    mouse_leaves = 0;
     mouse_to(argv[4], lx, ly);
     settle(display);
-    expect("the window hears that the mouse left for the handle", mouse_leaves,
-           0, 1, 0);
+    expect("the window hears of the mouse on the handle too, or its own cursor "
+           "would stand still beside it",
+           mouse_leaves, mouse_x < was - 50, 0, 1);
     pad_button(argv[4], 1);
     pad_button(argv[4], 0);
     settle(display);
@@ -2144,6 +2162,7 @@ int main(int argc, char **argv) {
     menu_card_at(width, height, bx, by, &cx, &cy);
     wl_keyboard_add_listener(wl_seat_get_keyboard(seat), &keyboard_listener,
                              NULL);
+    wl_pointer_add_listener(wl_seat_get_pointer(seat), &pointer_listener, NULL);
     for (int i = 0; i < 3; i++) {
       const double tab =
           (menu_tab_x(MENU_MORE) + menu_tab_x(MENU_MORE - (i > 0))) / 2;
@@ -2173,6 +2192,10 @@ int main(int argc, char **argv) {
       keys_count = 0;
       osk_slot(&g, OSK_TEN, 0, &x, &w);
       mouse_to(argv[4], (x + w / 2) * u, top + (g.top[1] + g.tall[1] / 2) * u);
+      settle(display);
+      /* The window did not take its new size, so its middle is shown. */
+      expect("on a key the window's mouse is at its last line", mouse_y,
+             mouse_leaves, told_height - 1 + (height - told_height) / 2, 0);
       pad_button(argv[4], 1);
       settle(display);
       expect("a click on a key", keys_count, keys_got[0], 1, KEY_Q * 2 + 1);

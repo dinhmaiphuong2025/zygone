@@ -935,6 +935,11 @@ bool menu_at(const struct server *server, double x, double y) {
          menu_on_handle(panel->width, panel->height, bx, by, x, y);
 }
 
+bool menu_covers(const struct server *server, double x, double y) {
+  return server->shown && server->panel->menu && server->menu.open &&
+         card_target(server, x, y) != NOTHING;
+}
+
 bool menu_wants(struct server *server, double x, double y) {
   if (!menu_at(server, x, y))
     return false;

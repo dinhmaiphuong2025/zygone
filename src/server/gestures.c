@@ -26,7 +26,7 @@ void gestures_begin(const struct pad *pad, enum gesture gesture, int fingers) {
     gestures_end(server->gesturing, true);
   server->gesturing = pad;
   server->gesture = gesture;
-  if (!focus)
+  if (!focus || server->menu.pointer) /* or over Zygone's card or keyboard */
     return;
   const uint32_t serial = wl_display_next_serial(server->display),
                  time = (uint32_t)now_ms(), count = (uint32_t)fingers;

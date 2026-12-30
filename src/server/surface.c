@@ -831,6 +831,11 @@ static struct placed cursor_place(const struct pointer *pointer) {
       (int)pointer->y - to_panel(pointer->hot_y, scale), scale};
 }
 
+/* Not while Zygone's own is there. */
+static bool cursor_seen(const struct server *server) {
+  return server->pointer.visible && !server->menu.pointer;
+}
+
 /* Where scene() has this one, or false if it is not in it. A commit asks for
  * every surface below it, and going through all of them for each took 9 seconds
  * with 20,000. Up the parents there are MAX_DEPTH. */
@@ -846,7 +851,7 @@ static bool place_of(struct surface *surface, struct placed *at) {
   } else if (surface->xdg && surface->xdg->mapped) {
     xdg_surface_place(surface->xdg, &at->x, &at->y);
     at->scale = xdg_surface_scale(surface->xdg);
-  } else if (surface == pointer->cursor && pointer->visible) {
+  } else if (surface == pointer->cursor && cursor_seen(surface->server)) {
     *at = cursor_place(pointer);
   } else {
     return false;
@@ -869,7 +874,7 @@ const struct placed *scene(struct server *server, int *count, int *windows) {
   }
   if (windows)
     *windows = (int)(placed_array.size / sizeof(struct placed));
-  if (server->pointer.visible && server->pointer.cursor) {
+  if (server->pointer.cursor && cursor_seen(server)) {
     const struct placed at = cursor_place(&server->pointer);
     place(at.surface, at.x, at.y, at.scale);
   }
