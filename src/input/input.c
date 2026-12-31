@@ -426,7 +426,16 @@ static int fingers(int fd, struct slots *ids, int count) {
  *
  * The driver and we share the kernel's current slot, so a finger that moves
  * meanwhile could end up in another's. The grab is kept until the last one is
- * lifted, which also keeps its lift from being a tap on Android. */
+ * lifted, which also keeps its lift from being a tap on Android.
+ *
+ * On a touchpad, a slot that never had a finger is left alone: Xiaomi's
+ * keyboard cover claims 8, its driver has room for 3, and the kernel panics at
+ * the fourth. The first is always written, so that the kernel names the current
+ * one after it.
+ *
+ * shortcut: a slot whose axes are all 0 counts as one without a finger. The
+ * Galaxy A13's touchscreen opens such slots on every tap, so touchscreens get
+ * all of them. Once a touchpad does that too, tell the cover by its name. */
 static void give_touch(int touch) {
   const int fd = to_write(touch);
   const struct abilities a = abilities(touch);
@@ -455,6 +464,7 @@ static void give_touch(int touch) {
     struct input_event events[2 * (ABS_MT_TOOL_Y - ABS_MT_SLOT) + 2] = {
         {.type = EV_ABS, .code = ABS_MT_SLOT, .value = at}};
     size_t n = 1;
+    bool used = at == 0 || !is_touchpad(&a);
     /* The tracking id last: any other axis puts a finger there for Android. */
     for (unsigned int k = ABS_MT_TOUCH_MAJOR; k <= ABS_MT_TOOL_Y + 1; k++) {
       struct slots now = {.code = k > ABS_MT_TOOL_Y ? ABS_MT_TRACKING_ID : k};
@@ -464,6 +474,7 @@ static void give_touch(int touch) {
           ioctl(fd, EVIOCGABS(now.code), &range) < 0)
         continue;
       const int value = now.values[at];
+      used |= now.code != ABS_MT_TRACKING_ID && value != 0;
       events[n++] = (struct input_event){
           .type = EV_ABS,
           .code = (uint16_t)now.code,
@@ -471,6 +482,8 @@ static void give_touch(int touch) {
       events[n++] = (struct input_event){
           .type = EV_ABS, .code = (uint16_t)now.code, .value = value};
     }
+    if (!used)
+      continue;
     /* A report for each: the kernel cuts one that is too long in two. */
     events[n++] = (struct input_event){.type = EV_SYN, .code = SYN_REPORT};
     ok = write(fd, events, n * sizeof(events[0])) > 0;
