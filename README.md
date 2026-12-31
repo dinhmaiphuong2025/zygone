@@ -41,9 +41,9 @@ left it.
    /data/local/zygone/bin/zygone clawd   # shows Clawd, the test program, for 30 seconds
    ```
 
-3. Give the container the screen in Droidspaces, and set up its desktop's units, once each, on
+3. Give the container the screen in Droidspaces, and install a desktop, once each, as on
    [Desktops](docs/DESKTOPS.md#give-the-container-the-screen). Then start the container, and its desktop
-   comes up by itself. Droidspaces' XFCE and bspwm images have the units inside already: with one of them, follow
+   comes up by itself. Droidspaces' XFCE and bspwm images have all of it inside already: with one of them, follow
    [Desktop images](https://github.com/Droidspaces/Droidspaces-rootfs-builder/blob/main/docs/DESKTOPS.md) instead.
 4. For the way back from Android, install the [companion app](docs/INSTALL.md#the-app) from the same releases
    page, allow it root, and add its **Linux** tile to the Quick Settings.
@@ -73,7 +73,7 @@ The Plasma shot has Zygone's own menu open. The POCO F6 runs GNOME on Ubuntu 26.
 | Page | What it covers |
 |------|----------------|
 | [Getting started](docs/INSTALL.md) | What you need, the install, the daemon at boot, Clawd, the first desktop, and the companion app. |
-| [Desktops](docs/DESKTOPS.md) | How a container gets the screen, and the systemd units that bring XFCE, Plasma or Plasma Mobile up with it. |
+| [Desktops](docs/DESKTOPS.md) | How a container gets the screen, and the script that brings XFCE, Plasma or any other desktop up with it. |
 | [GPU](docs/GPU.md) | Drawing with the phone's GPU: Turnip on Adreno, Mali, VirGL. |
 | [Touch, mouse and keyboard](docs/INPUT.md) | Zygone's menu and keyboard, touchpad mode, the mouse's speed, and the phone's keys. |
 | [Sound](docs/SOUND.md) | The pipe to the phone's speaker, and PulseAudio or PipeWire on it. |

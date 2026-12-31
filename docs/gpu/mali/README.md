@@ -24,36 +24,20 @@ for a stock phone.
   [ravindu644/tensor-g1-proot-gpu](https://github.com/ravindu644/tensor-g1-proot-gpu/tree/zygone/mediatek-atoms),
   built into `/opt/panfrost-kbase`.
 
-## The drop-ins
+## Turn it on
 
-These are for a Bifrost Mali, such as the Mali-G76. Each desktop's service needs its own, or it draws with
-the distribution's Mesa: Plasma Mobile glitched until its unit got a copy of Plasma's. Run the lines for your
-desktop in the container, as root:
+1. **Give the container the GPU:** turn on
+   [GPU access](https://github.com/ravindu644/Droidspaces-OSS/blob/main/Documentation/Features.md#gpu-access) in its
+   configuration in the Droidspaces app.
+   [A desktop that is not root](../../DESKTOPS.md#a-desktop-that-is-not-root) needs one more group for its user.
+2. **[Set](../../GPU.md#pick-what-draws)** `DESKTOP_GPU=mali`, and restart the container.
 
-```
-# Plasma
-curl -fL --create-dirs -o /etc/systemd/system/zygone-plasma.service.d/mali.conf https://raw.githubusercontent.com/ravindu644/zygone/main/docs/gpu/mali/mali.conf
-systemctl daemon-reload && systemctl restart zygone-plasma
+What [zygone-desktop](../../desktops/zygone-desktop) then does:
 
-# Plasma Mobile
-curl -fL --create-dirs -o /etc/systemd/system/zygone-plasma-mobile.service.d/mali.conf https://raw.githubusercontent.com/ravindu644/zygone/main/docs/gpu/mali/mali.conf
-systemctl daemon-reload && systemctl restart zygone-plasma-mobile
-
-# XFCE: its programs on Panfrost, Xwayland without glamor
-curl -fL --create-dirs -o /etc/systemd/system/zygone-xfce.service.d/mali.conf https://raw.githubusercontent.com/ravindu644/zygone/main/docs/gpu/mali/mali-xfce.conf
-curl -fL --create-dirs -o /etc/systemd/system/zygone-x.service.d/mali-x.conf https://raw.githubusercontent.com/ravindu644/zygone/main/docs/gpu/mali/mali-x.conf
-systemctl daemon-reload && systemctl restart zygone-xfce
-```
-
-The files: [mali.conf](mali.conf), [mali-xfce.conf](mali-xfce.conf), [mali-x.conf](mali-x.conf). Delete one
-and restart the desktop to go back to the distribution's Mesa.
-
-A Valhall Mali, such as the Mali-G57, runs the same `mali.conf` without its last two lines, which only
-Bifrost needs. For Plasma, as root:
-
-```
-sed -i '/Bifrost only when asked/,/PAN_I_WANT_A_BROKEN_VULKAN_DRIVER/d' /etc/systemd/system/zygone-plasma.service.d/mali.conf
-```
+- **Plasma and other Wayland desktops** draw with Zink on PanVK, out of `/opt/mali-mesa`, with GBM on the kernel's vgem
+  render node, `/dev/dri/renderD128`.
+- **XFCE and other X11 desktops:** their programs draw with Panfrost, out of `/opt/panfrost-kbase`. Xwayland stays on the
+  CPU: its own drawing on Zink over PanVK crashed on a Mali-G57.
 
 ---
 

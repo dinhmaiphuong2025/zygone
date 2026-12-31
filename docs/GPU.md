@@ -1,8 +1,33 @@
 # GPU
 
 Zygone shows whatever pictures it is given, and the guest decides who draws them: the CPU or the GPU. A desktop
-that runs but feels slow is often drawn by the CPU. The GPU's settings go in drop-ins for the desktop's
-service.
+that runs but feels slow is often drawn by the CPU. One line in the Droidspaces app picks what draws it.
+
+## Pick what draws
+
+1. **Find the value for your phone** in the table. The phone's GPU is what `ls /dev | grep -E 'kgsl|mali|pvr'` finds in a
+   root shell on it: `kgsl-3d0` is an Adreno, `mali0` a Mali, `pvrsrvkm` a PowerVR.
+
+   | `DESKTOP_GPU=` | For | What it needs |
+   |---|---|---|
+   | `virgl` | Any GPU, for XFCE and other X11 desktops | Nothing. The phone's own driver draws, through [VirGL](gpu/virgl/README.md). Seen on Mali and Adreno |
+   | `turnip` | Adreno, any desktop | GPU access, and [lfdevs' Mesa](gpu/turnip/README.md) |
+   | `mali` | Mali, any desktop | GPU access, [a Mesa fork, and for Plasma a patched kernel](gpu/mali/README.md). Advanced |
+   | `cpu` | Any phone | Nothing |
+
+2. **Set it.** In the Droidspaces app, **Edit configuration** in the container's menu, then **Environment variables**, under
+   Advanced options. Add a line such as `DESKTOP_GPU=virgl`, and **Save changes**.
+3. **Restart the container.** The desktop and every program that is started from it now draw that way.
+
+Without the line Mesa decides, which is the CPU as long as it finds no driver for the GPU. That is fine for XFCE and 2D
+programs.
+
+**When it cannot be used,** because of a typo, a missing driver, or a GPU that the desktop's user may not open, the CPU
+draws, and the log says why: `journalctl -t zygone-desktop`, or `/var/log/zygone-desktop.log` with OpenRC. Plasma is
+always on the CPU with `virgl`: it turns black on it.
+
+[zygone-desktop](desktops/zygone-desktop) is what reads the line. A container set up before January 2027 may not have it
+yet: see [From the units of before](DESKTOPS.md#from-the-units-of-before).
 
 ## Who draws now
 
@@ -25,26 +50,18 @@ On VirGL `glxinfo` ends with an X error: `glxgears -info` names the renderer the
 `libEGL warning: egl: failed to create dri2 screen` followed by `llvmpipe` means no GPU driver could start.
 Nothing is broken: the guest has no way to the GPU yet.
 
-Which GPU the phone has, in a root shell on the phone:
+## A setting of your own
+
+Mesa has many more variables. One that the whole desktop should have goes into its service, as root in the container:
 
 ```
-ls /dev | grep -E 'kgsl|mali|pvr'
+mkdir -p /etc/systemd/system/zygone-desktop.service.d
+printf '[Service]\nEnvironment=NAME=VALUE\n' > /etc/systemd/system/zygone-desktop.service.d/own.conf
+systemctl daemon-reload && systemctl restart zygone-desktop
 ```
 
-`kgsl-3d0` is an Adreno, `mali0` a Mali, `pvrsrvkm` a PowerVR.
-
-## Pick a path
-
-| GPU | Path |
-|---|---|
-| Adreno (`kgsl-3d0`) | [Turnip](gpu/turnip/README.md): lfdevs' Mesa, any desktop on the GPU. |
-| Mali (`mali0`) | [Mali, natively](gpu/mali/README.md): a Mesa fork and a patched kernel. Advanced. |
-| Any | [VirGL](gpu/virgl/README.md): stock Mesa, for XFCE and single programs, not for Plasma itself. Seen on Mali and on older Adrenos. |
-
-## No GPU setup
-
-Mesa draws with the CPU, `llvmpipe`, when it has no GPU driver. XFCE and 2D programs are fine on it, and there is
-nothing to do.
+With OpenRC it is a line `export NAME=VALUE` in `/etc/conf.d/zygone-desktop`. The app's other variables do not reach the
+desktop, only login shells: one that is meant for a single program could end the desktop.
 
 ---
 

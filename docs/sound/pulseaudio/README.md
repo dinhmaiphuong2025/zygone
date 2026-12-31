@@ -1,8 +1,7 @@
 # PulseAudio
 
 PulseAudio plays into Zygone's speaker pipe with one file, [zygone.pa](zygone.pa). It does not start by itself
-for root, so the [desktops' units](../../DESKTOPS.md#pick-a-desktop) already start it in their
-`ExecStartPre=` line.
+for root, so [zygone-desktop](../../DESKTOPS.md#install-a-desktop) starts it with the desktop.
 
 ## Install
 
@@ -21,7 +20,7 @@ In the container, as root:
    curl -fL --create-dirs -o /etc/pulse/default.pa.d/zygone.pa https://raw.githubusercontent.com/ravindu644/zygone/main/docs/sound/pulseaudio/zygone.pa
    ```
 
-3. **Restart the desktop's service,** such as `systemctl restart zygone-plasma`, or the container.
+3. **Restart the desktop** with `systemctl restart zygone-desktop`, or the container.
 
 ## Test
 

@@ -1,0 +1,125 @@
+#!/bin/sh
+# Runs a desktop on Zygone's screen. systemd or OpenRC starts it, and starts it again whenever it ends.
+#
+#   zygone-desktop COMMAND...       a Wayland desktop
+#   zygone-desktop -x COMMAND...    an X11 desktop, on an Xwayland of its own
+#
+# It reads two of the container's Environment variables in the Droidspaces app:
+#
+#   DESKTOP_USER    who it runs as. Without it root
+#   DESKTOP_GPU     what draws it: virgl, turnip, mali or cpu. Without it Mesa decides
+
+log() { echo "zygone-desktop: $*" >&2; }
+
+# Those two alone: a driver's variable set there for something else would reach programs that die on it.
+app() (
+	[ -r /run/droidspaces.env ] && . /run/droidspaces.env
+	eval "echo \"\$$1\""
+)
+
+if [ "$(id -u)" = 0 ]; then
+	user=$(app DESKTOP_USER)
+	user=${user:-root}
+	uid=$(id -u "$user" 2>/dev/null) || {
+		log "DESKTOP_USER names no user of this container: $user"
+		exit 1
+	}
+	# What a login would do, and there is none here.
+	export HOME="$(getent passwd "$user" | cut -d: -f6)" USER="$user" LOGNAME="$user" XDG_RUNTIME_DIR="/run/user/$uid"
+	mkdir -p -m 700 "$XDG_RUNTIME_DIR" && chown "$user" "$XDG_RUNTIME_DIR" || exit 1
+	# Not runuser, which stays as the parent and takes 2 seconds to pass a stop on.
+	[ "$uid" = 0 ] || exec setpriv --reuid "$uid" --regid "$(id -g "$user")" --init-groups "$0" "$@"
+fi
+cd || exit 1
+
+# There from the container's start, unless Zygone was stopped.
+screen=/run/zygone/wayland-0
+until [ -S $screen ]; do sleep 2; done
+made=$(stat -c %Z $screen)
+
+x11=''
+[ "$1" = -x ] && x11=x- && shift
+
+# The settings of the desktop and of its Xwayland, and the files that they need. Without a GPU driver for it Xwayland
+# gets -shm. It would end up there by itself, but 23.2 crashes on the way in a container without the GPU's device.
+gpu=$(app DESKTOP_GPU) desktop='' xwayland='Xwayland -shm' needs='' why=''
+case $x11$gpu in
+x-virgl)
+	needs=/run/zygone/virgl
+	desktop="GALLIUM_DRIVER=virpipe VTEST_SOCKET_NAME=/run/zygone/virgl"
+	;;
+virgl)
+	why="VirGL draws a program, not a Wayland desktop, which turns black"
+	;;
+x-turnip)
+	# Xwayland alone. X11 programs die on the kgsl driver, and find Zink on Turnip without it.
+	needs=/dev/kgsl-3d0
+	xwayland="MESA_LOADER_DRIVER_OVERRIDE=kgsl DMD_VA_BO_SYNC=0 Xwayland"
+	;;
+turnip)
+	needs=/dev/kgsl-3d0
+	desktop="MESA_LOADER_DRIVER_OVERRIDE=kgsl MESA_DRI3_DISABLE_PRESENT_WAIT_FENCE=0 DMD_VA_BO_SYNC=0"
+	;;
+x-mali)
+	# Panfrost straight on kbase. Zink on PanVK drew broken frames on Bifrost.
+	needs="/dev/mali0 /opt/panfrost-kbase/lib"
+	desktop="LD_LIBRARY_PATH=/opt/panfrost-kbase/lib LIBGL_DRIVERS_PATH=/opt/panfrost-kbase/lib/dri"
+	;;
+mali)
+	# Zink on PanVK, with GBM on the kernel's vgem. kbase fences the dma-bufs, and PanVK runs Bifrost only when asked.
+	lib=/opt/mali-mesa/usr/lib/aarch64-linux-gnu share=/opt/mali-mesa/usr/share
+	needs="/dev/mali0 /dev/dri/renderD128 $lib"
+	desktop="GALLIUM_DRIVER=zink MESA_LOADER_DRIVER_OVERRIDE=zink LD_LIBRARY_PATH=$lib LIBGL_DRIVERS_PATH=$lib/dri
+		GBM_BACKENDS_PATH=$lib/gbm __EGL_VENDOR_LIBRARY_FILENAMES=$share/glvnd/egl_vendor.d/50_mesa.json
+		VK_DRIVER_FILES=$share/vulkan/icd.d/panfrost_icd.aarch64.json PANVK_KBASE_DRM_NODE=/dev/dri/renderD128
+		PANVK_KBASE_EXTRES=1 PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1"
+	;;
+*cpu) export LIBGL_ALWAYS_SOFTWARE=1 ;;
+x- | '') ;;
+*) why="it is not virgl, turnip, mali or cpu" ;;
+esac
+for file in $needs; do
+	[ -r "$file" ] || why="$file is missing, or not open to $USER"
+done
+if [ "$why" ]; then
+	log "the CPU draws, not DESKTOP_GPU=$gpu: $why"
+	desktop='' xwayland='Xwayland -shm'
+	export LIBGL_ALWAYS_SOFTWARE=1
+fi
+
+# systemd ends what a service leaves behind, OpenRC does not. An old PulseAudio would keep a new one from starting, and
+# plays into a pipe that is gone once Zygone was started again.
+end() {
+	trap '' TERM
+	kill 0
+	pulseaudio --kill 2>/dev/null
+	exit 0
+}
+trap end TERM
+
+if [ -e /etc/pipewire/pipewire.conf.d/zygone.conf ]; then
+	pipewire &
+else
+	pulseaudio --daemonize=yes --exit-idle-time=-1
+fi
+
+if [ "$x11" ]; then
+	# Xwayland writes its display's number into the pipe once it is ready. Without -auth it lets in only its own user.
+	pipe=$XDG_RUNTIME_DIR/zygone-xwayland
+	rm -f "$pipe" && mkfifo "$pipe"
+	env WAYLAND_DISPLAY=$screen $xwayland -displayfd 3 -noreset 3>"$pipe" &
+	x=$!
+	read -r number <"$pipe" || end
+	# Firefox on X11 hears no touch and no pinch without the second.
+	desktop="$desktop DISPLAY=:$number MOZ_USE_XINPUT2=1"
+else
+	desktop="$desktop WAYLAND_DISPLAY=$screen"
+fi
+
+env $desktop dbus-run-session -- "$@" &
+# A log out ends the desktop with 0, and Xwayland is still there. The phone is Android's then.
+if wait $! && { [ -z "$x11" ] || kill $x; }; then
+	log "the desktop ended by itself. It comes back once Zygone or this service is started again"
+	while [ "$(stat -c %Z $screen 2>/dev/null)" = "$made" ]; do sleep 2; done
+fi
+end

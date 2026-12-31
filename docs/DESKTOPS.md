@@ -1,8 +1,8 @@
 # Desktops
 
 Put a desktop from a Droidspaces container on Zygone's screen, and make it start by itself. Zygone carries no
-desktop and no patch for one: the setup is a switch in Droidspaces and a desktop's unit files. Which desktop ran
-on which phone is in [Devices](DEVICES.md).
+desktop and no patch for one: the setup is a switch in Droidspaces and one script in the container. Which desktop ran on
+which phone is in [Devices](DEVICES.md).
 
 ## What the guest gets
 
@@ -22,8 +22,8 @@ Once the container [has the screen](#give-the-container-the-screen), it sees Zyg
 
 ## The container
 
-Any [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) container that boots systemd. For a new one, the XFCE
-and bspwm images in Droidspaces' Repository have a desktop and its units set up inside: see
+Any [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) container that boots systemd or OpenRC. For a new one,
+the XFCE and bspwm images in Droidspaces' Repository have a desktop set up inside: see
 [Desktop images](https://github.com/Droidspaces/Droidspaces-rootfs-builder/blob/main/docs/DESKTOPS.md).
 
 ## Give the container the screen
@@ -48,37 +48,79 @@ hold it, then **Edit Container Configuration**:
 Several containers can have the bind, but one desktop is shown at a time: the first to connect keeps the screen
 until it is gone.
 
-## Pick a desktop
+## Install a desktop
 
-Each folder holds a desktop's units and a README with what to install and how to turn it on.
+One script, [zygone-desktop](desktops/zygone-desktop), runs any desktop. It waits for Zygone's screen, starts the sound,
+Xwayland when the desktop needs it, and the desktop, as the user and on the [GPU](GPU.md) that you name in the app. A
+small service starts the script with the container.
 
-| Desktop | Units |
-|---------|-------|
-| [Plasma](desktops/plasma/README.md) | `zygone-plasma.service` and `.path` |
-| [Plasma Mobile](desktops/plasma-mobile/README.md) | `zygone-plasma-mobile.service` and `.path` |
-| [XFCE](desktops/xfce/README.md), through Xwayland | `zygone-x.service`, `zygone-xfce.service` and `.path` |
+In the container, as root:
 
-Enable one only: they stop each other, and of two that are enabled systemd starts one.
+1. **Install the desktop's packages.** These are for Debian 13. Another distribution has the same programs under names
+   of its own. Every desktop also needs `pulseaudio`, `mesa-utils`, `curl`, and on Alpine `setpriv` and `dbus`.
 
-## The units
+   | Desktop | Packages | Command |
+   |---|---|---|
+   | [XFCE](desktops/xfce/README.md) | `xfce4 xwayland` | `-x startxfce4` |
+   | [Plasma](desktops/plasma/README.md) | `plasma-desktop kwin-wayland` | `startplasma-wayland` |
+   | [Plasma Mobile](desktops/plasma-mobile/README.md) | `plasma-mobile maliit-keyboard` | `startplasmamobile` |
 
-Each desktop has two units:
+   Any other desktop works the same way, by the command that starts it. `-x` in front is for an X11 desktop, which gets
+   an Xwayland of its own.
+2. **Add the script and the service,** with the desktop's command from the table in place of `-x startxfce4`.
 
-- **A service** runs the desktop. It is enabled for boot, so the desktop comes up with the container, in a
-  [takeover](TAKEOVER.md) too.
-- **A path unit** starts the service when Zygone's socket appears while the container already runs, for
-  example after `stop` and `daemon` again.
+   With systemd:
 
-When a desktop ends:
+   ```
+   D=https://raw.githubusercontent.com/ravindu644/zygone/main/docs/desktops
+   curl -fL -o /usr/local/bin/zygone-desktop $D/zygone-desktop && chmod 755 /usr/local/bin/zygone-desktop
+   curl -fL -o /etc/systemd/system/zygone-desktop.service $D/zygone-desktop.service
+   sed -i 's|COMMAND|-x startxfce4|' /etc/systemd/system/zygone-desktop.service
+   systemctl enable zygone-desktop
+   ```
 
-- **A logout** gives the phone back to Android, and the desktop stays down until the container restarts.
-- **A crash** starts it again. If it crashes at every start, systemd
+   With OpenRC:
+
+   ```
+   D=https://raw.githubusercontent.com/ravindu644/zygone/main/docs/desktops
+   curl -fL -o /usr/local/bin/zygone-desktop $D/zygone-desktop && chmod 755 /usr/local/bin/zygone-desktop
+   curl -fL -o /etc/init.d/zygone-desktop $D/zygone-desktop.initd
+   sed -i 's|COMMAND|-x startxfce4|' /etc/init.d/zygone-desktop
+   chmod 755 /etc/init.d/zygone-desktop && rc-update add zygone-desktop
+   ```
+
+3. **Set up the sound:** PulseAudio needs [one more file](sound/pulseaudio/README.md).
+4. **Restart the container.** The desktop comes up with it, in a [takeover](TAKEOVER.md) too.
+
+To change the desktop later, change its command in the service's file and restart the container.
+
+The OpenRC service ran with XFCE on a computer, and not on a phone yet.
+
+### When a desktop ends
+
+- **A logout** gives the phone back to Android. The desktop comes back when the container or Zygone's daemon is
+  started again.
+- **A crash,** of the desktop or of its Xwayland, starts it again. After 5 starts in a minute the service
   [gives up](TROUBLESHOOTING.md#the-screen).
+- **Zygone stopped:** the script waits for its screen, and starts the desktop on it.
 - **Plasma and Plasma Mobile** restart a crashed KWin themselves, but the screen
-  [stays black](TROUBLESHOOTING.md#the-screen). A session that ends by itself counts as a logout.
+  [stays black](TROUBLESHOOTING.md#the-screen).
 
-After you change a unit or add a [GPU](GPU.md) drop-in, run `systemctl daemon-reload` and restart the desktop's
-service.
+By hand, `systemctl restart zygone-desktop`, or `rc-service zygone-desktop restart`. What the script has to say is in
+`journalctl -t zygone-desktop`, or in `/var/log/zygone-desktop.log` with OpenRC.
+
+### From the units of before
+
+A container set up before January 2027 has a service for each desktop, such as `zygone-xfce`, and the GPU's settings in
+drop-ins. They go on working. To move to the script, delete them first, as root in the container, and then follow
+[Install a desktop](#install-a-desktop) from step 2:
+
+```
+cd /etc/systemd/system && systemctl disable zygone-*.path zygone-*.service
+rm -r /etc/systemd/system/zygone-* /usr/local/bin/zygone-user
+```
+
+A PipeWire setup needs [its file](sound/pipewire/README.md) again too.
 
 ## A desktop that is not root
 
@@ -88,7 +130,7 @@ The desktops run as root. For another user:
 
    ```
    useradd -m -s /bin/bash -G aid_inet,aid_net_raw NAME
-   usermod -aG droidspaces-gpu NAME      # only for Turnip
+   usermod -aG droidspaces-gpu NAME      # only for Turnip and Mali
    ```
 
    Many kernels up to 4.14 give a user no network without the two `aid_` groups. Every container installed by the

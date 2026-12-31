@@ -4,28 +4,22 @@ OpenGL on the phone's GPU with stock Mesa. The program in the container sends it
 it with the phone's own driver, so it needs nothing special of the kernel. Seen on a Mali-G57, a Mali-G76, an
 Adreno 505 and an Adreno 610.
 
-Nothing to install or switch on: the server is part of Zygone, and starts with it. The container needs no GPU device,
-so Droidspaces' [GPU access](https://github.com/ravindu644/Droidspaces-OSS/blob/main/Documentation/Features.md#gpu-access)
+Nothing to install: the server is part of Zygone, and starts with it. The container needs no GPU device, so
+Droidspaces' [GPU access](https://github.com/ravindu644/Droidspaces-OSS/blob/main/Documentation/Features.md#gpu-access)
 can stay off.
 
 `/data/local/zygone/bin/zygone check`, on the phone, names the GPU it draws with.
 
-## XFCE
+## XFCE and other X11 desktops
 
-A drop-in, [virgl.conf](virgl.conf), for the desktop's service. In the container, as root:
-
-```
-curl -fL --create-dirs -o /etc/systemd/system/zygone-xfce.service.d/virgl.conf https://raw.githubusercontent.com/ravindu644/zygone/main/docs/gpu/virgl/virgl.conf
-systemctl daemon-reload && systemctl restart zygone-xfce
-```
-
-Then, in a terminal in the desktop, `glxgears -info` says `GL_RENDERER = virgl (` and your GPU's name. `glxinfo -B`
-ends with an X error on this driver, so it is no test. Delete the file and restart the desktop to go back.
+[Set](../../GPU.md#pick-what-draws) `DESKTOP_GPU=virgl` in the app and restart the container. Then, in a terminal in the
+desktop, `glxgears -info` says `GL_RENDERER = virgl (` and your GPU's name. `glxinfo -B` ends with an X error on this
+driver, so it is no test.
 
 ## Plasma and Plasma Mobile
 
-Not for the desktop's service: KWin showed no window with these variables. Give them to a program instead, which
-then draws right inside KWin:
+Not for the desktop itself: KWin showed no window with these variables, so with `DESKTOP_GPU=virgl` the CPU draws it.
+Give them to a program instead, which then draws right inside KWin:
 
 ```
 GALLIUM_DRIVER=virpipe VTEST_SOCKET_NAME=/run/zygone/virgl PROGRAM

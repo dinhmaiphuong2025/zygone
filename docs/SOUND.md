@@ -12,8 +12,8 @@ PulseAudio or PipeWire plays into it. Use whichever your desktop already has:
 
 | Sound server | Setup |
 |---|---|
-| [PulseAudio](sound/pulseaudio/README.md) | One file. The desktops' units already start it. |
-| [PipeWire](sound/pipewire/README.md) | One file, and a drop-in that starts it in place of PulseAudio. |
+| [PulseAudio](sound/pulseaudio/README.md) | One file. It starts with the desktop. |
+| [PipeWire](sound/pipewire/README.md) | One file. It then starts in place of PulseAudio. |
 
 > [!WARNING]
 > While the desktop is shown, Android's media volume is held at its top, so the desktop's 100 % is as loud as

@@ -82,7 +82,7 @@ or its desktop's service.
 [The module](#the-module).
 
 **The desktop does not come up after you set `DESKTOP_USER`.** As root in the container,
-`journalctl -t zygone-user` says `DESKTOP_USER names no user of this container`: the name has a typo, or
+`journalctl -t zygone-desktop` says `DESKTOP_USER names no user of this container`: the name has a typo, or
 [the user](DESKTOPS.md#a-desktop-that-is-not-root) was never created.
 
 **The desktop does not come up on the monitor.** `/data/local/zygone/bin/zygone check` says `Monitor: none plugged in`
@@ -96,15 +96,15 @@ another rate, some are shown twice or not at all.
 back to Android, or pull the cable and put it back.
 
 **The desktop crashed a few times and stays down.** After 5 starts in a minute systemd gives up. Once the cause is
-fixed, as root in the container, here for XFCE:
+fixed, as root in the container:
 
 ```
-systemctl reset-failed && systemctl start zygone-xfce.path zygone-xfce
+systemctl reset-failed zygone-desktop && systemctl start zygone-desktop
 ```
 
 **Plasma or Plasma Mobile turns black, and only Zygone's handle is left.** KWin crashed and came back, but
-`plasmashell` ended with it, and nothing starts it again. As root in the container: `systemctl restart zygone-plasma`,
-or `zygone-plasma-mobile`.
+`plasmashell` ended with it, and nothing starts it again. As root in the container:
+`systemctl restart zygone-desktop`.
 
 **A desktop is not shown, and the log says `refused pid N: its PID namespace A is not the one shown, B`.**
 Another guest's desktop has the screen, and one is shown at a time. The phone and its chroots count as one
@@ -131,11 +131,10 @@ it one. A desktop that runs as root may refuse root's too, and only a restart of
 desktop](INPUT.md#locking-the-desktop).
 
 **The desktop does not come back right after a takeover ended on Volume Down.** Nobody can connect for 5
-seconds after that. Restart its service then, as root in the container: `systemctl restart zygone-plasma`, or
-your desktop's.
+seconds after that. Restart its service then, as root in the container: `systemctl restart zygone-desktop`.
 
-**Two desktops start at once.** Two desktops' path units are enabled, and only one should be. As root in the
-container, here to drop Plasma, `systemctl disable zygone-plasma.path`, then restart the container.
+**Two desktops start at once.** The units from before `zygone-desktop` are still enabled beside it.
+[Delete them](DESKTOPS.md#from-the-units-of-before), then restart the container.
 
 **XFCE has the wrong size, 1280x960.** It saved Xwayland's size at its start as its display setting. Delete
 `~/.config/xfce4/xfconf/xfce-perchannel-xml/displays.xml` in the guest.
@@ -170,8 +169,13 @@ auto-rotate on in Android's quick settings.
 
 ## The GPU
 
+**`DESKTOP_GPU` changes nothing.** As root in the container, `journalctl -t zygone-desktop` says `the CPU draws, not
+DESKTOP_GPU=` and why: a typo, a file or a device that is missing, or one that the desktop's user may not open, who then
+needs [one more group](DESKTOPS.md#a-desktop-that-is-not-root). If it says nothing, the container may still have
+[the units of before](DESKTOPS.md#from-the-units-of-before), which do not read it.
+
 **Programs under Plasma get half the frames, or Firefox shows old frames now and then.** Seen on an
-Adreno with lfdevs' Mesa. Two variables for the guest's Mesa fix it: see
+Adreno with lfdevs' Mesa. `DESKTOP_GPU=turnip` sets the two variables that fix it: see
 [Adreno](gpu/turnip/README.md#plasma-and-plasma-mobile).
 
 **An X11 OpenGL program on an Adreno ends with `X error: 11`, or crashes.** `glxinfo` prints
@@ -191,10 +195,6 @@ Reported as [#142](https://github.com/lfdevs/mesa-for-android-container/issues/1
   GPU. The support information names the GPU and there are still no animations. The Mali Mesa fork's
   [`7dda980`](https://github.com/ravindu644/mesa-for-android-container/commit/7dda9804f08795913192dfd437631c93a0de01b9)
   fixes it there. Reported as [#144](https://github.com/lfdevs/mesa-for-android-container/issues/144).
-
-**Plasma Mobile, or another desktop, glitches on a Mali phone while Plasma is fine.** A systemd drop-in sets
-its variables for one unit only, so a desktop's unit without its own drop-in does not draw with Zink on PanVK.
-Give each desktop's unit its own. See [Mali](gpu/mali/README.md#the-drop-ins).
 
 **Plasma on a Mali draws black, and its journal fills with `MESA: error: ZINK: vkCreateSemaphore failed
 (VK_ERROR_INVALID_EXTERNAL_HANDLE)`.** From the guest's Zink on PanVK, seen on a Mali-G57 with the patched
@@ -221,8 +221,8 @@ Use Speed in [Zygone's menu](INPUT.md#the-mouses-speed).
 **Plasma's volume applet says "No output or input devices found".** Sound plays anyway. "Show virtual devices"
 in the applet's menu shows the phone. See [Sound](SOUND.md#plasmas-volume-applet-finds-no-device).
 
-**No sound, and the desktop runs as root.** PulseAudio does not start by itself for root. The desktop's units
-start it in `ExecStartPre`: see [PulseAudio](sound/pulseaudio/README.md).
+**No sound, and the desktop runs as root.** PulseAudio does not start by itself for root.
+`zygone-desktop` starts it, and it needs [one file](sound/pulseaudio/README.md).
 
 **YouTube in Firefox stops after about a minute with "Something went wrong. Refresh or try again later".**
 Seen in a container whose timezone was UTC. With the phone's own timezone it played on.

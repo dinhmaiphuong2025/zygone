@@ -71,8 +71,8 @@ first.
 
 ## The first desktop
 
-1. **[Give the container the screen](DESKTOPS.md#give-the-container-the-screen)** in Droidspaces, and set up
-   the desktop's [units](DESKTOPS.md#pick-a-desktop). Both once.
+1. **[Give the container the screen](DESKTOPS.md#give-the-container-the-screen)** in Droidspaces, and
+   [install a desktop](DESKTOPS.md#install-a-desktop). Both once.
 2. **Start the container** in Droidspaces, or restart it. The phone's screen switches to the desktop, and
    touches go to it. From now on this happens whenever the container starts, at boot too.
 3. **Back to Android:** tap the bar on the screen's right edge, then More, then Return, or hold Volume Down
@@ -118,8 +118,8 @@ Zygone puts nothing into a container. What you added yourself:
 
 - **In Droidspaces:** turn **Zygone display** off, or delete the
   [bind mount](DESKTOPS.md#the-bind-mount-by-hand).
-- **In the container:** delete the desktop's units and drop-ins, `/usr/local/bin/zygone-user`, and the
-  [sound](SOUND.md) file.
+- **In the container:** disable and delete the `zygone-desktop` service, and delete
+  `/usr/local/bin/zygone-desktop` and the [sound](SOUND.md) file.
 
 ---
 

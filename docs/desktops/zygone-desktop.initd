@@ -1,0 +1,21 @@
+#!/sbin/openrc-run
+# The desktop on Zygone's screen, for OpenRC. What zygone-desktop.service is for systemd.
+
+description="The desktop on Zygone's screen"
+supervisor=supervise-daemon
+command=/usr/local/bin/zygone-desktop
+command_args="COMMAND"
+output_log=/var/log/zygone-desktop.log
+error_log=/var/log/zygone-desktop.log
+# A desktop that crashes at every start is given up after 5 more in a minute.
+respawn_delay=2
+respawn_max=5
+respawn_period=60
+# Not in a container that has no Zygone display.
+required_dirs=/run/zygone
+
+depend() {
+	need localmount
+	use dbus
+	after bootmisc
+}

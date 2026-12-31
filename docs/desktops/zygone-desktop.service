@@ -1,0 +1,18 @@
+[Unit]
+Description=The desktop on Zygone's screen
+After=dbus.service
+# Skipped, without an error, in a container that has no Zygone display.
+ConditionPathIsDirectory=/run/zygone
+# A desktop that crashes at every start is given up after 5 starts in a minute. systemd's own 10 seconds are
+# too few for one that takes 3 to crash.
+StartLimitIntervalSec=60
+
+[Service]
+ExecStart=/usr/local/bin/zygone-desktop COMMAND
+Restart=always
+RestartSec=2
+# For a program that ignores the end of the session.
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target

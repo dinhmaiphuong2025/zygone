@@ -23,7 +23,7 @@ person, "pixels" means a checked screenshot. The guest settings behind these run
 | Sound during a takeover, from PulseAudio | heard | | heard | heard | |
 | Sound from PipeWire | played, the desktop as root and as a user | | | | |
 | [A desktop that is not root](DESKTOPS.md#a-desktop-that-is-not-root), Debian 13, with sound | XFCE, Plasma and Plasma Mobile in an unprivileged container, VirGL from the user's programs | | | XFCE in a privileged container, on Turnip | |
-| A crashed desktop [started again](DESKTOPS.md#the-units) | Plasma, Plasma Mobile and XFCE as a user, the start program or Xwayland killed; Plasma Mobile given up after 5 restarts | | | XFCE as root, its session or Xwayland killed; given up when it failed at every start | |
+| A crashed desktop [started again](DESKTOPS.md#when-a-desktop-ends) | Plasma, Plasma Mobile and XFCE as a user, the start program or Xwayland killed; Plasma Mobile given up after 5 restarts | | | XFCE as root, its session or Xwayland killed; given up when it failed at every start | |
 | A container that boots after Android is gone: XFCE, NetworkManager joins Wi-Fi, Docker starts | pixels, used by hand | | pixels, used by hand | | |
 | A plain chroot, Alpine 3.25.1: foot, weston 16 with its desktop shell, a VirGL program in it | | | | pixels | |
 | OpenGL through [VirGL](gpu/virgl/README.md), Zygone's own server: XFCE, Wayland programs, a takeover | pixels, `virgl (Mali-G57 MC2)` | pixels, `virgl (Adreno (TM) 505)`, 32-bit server, single programs | pixels, `virgl (Mali-G76)`, single programs | pixels, `virgl (Adreno (TM) 610)`, single programs and inside Plasma Mobile | |

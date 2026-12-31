@@ -105,7 +105,7 @@ it on the panel**.
 - [x] A desktop from a plain chroot: weston 16 from Alpine 3.25, on the M14 (25 December)
 - [ ] XFCE on the A01, in a takeover. Nothing larger than single programs ran there yet
 - [ ] OpenGL programs inside Xwayland, with Xwayland on the GPU
-- [ ] The S10 and the A16 brought up whole, picture and sound, with nothing but the units and the drop-ins from
+- [ ] The S10 and the A16 brought up whole, picture and sound, with nothing but the files from
       [docs/desktops](docs/desktops), [docs/gpu](docs/gpu) and [docs/sound](docs/sound)
 - [x] The guest on an external display, while Android keeps the phone's own panel: `zygone show monitor`, one way
       for every phone, DeX or mirror. Seen on the S10 with a television, KDE Plasma included (30 December)
