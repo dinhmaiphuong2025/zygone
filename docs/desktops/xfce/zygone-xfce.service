@@ -11,6 +11,8 @@ StartLimitIntervalSec=60
 
 [Service]
 Environment=HOME=/root XDG_RUNTIME_DIR=/run/user/0 DISPLAY=:1
+# Firefox on X11 hears no touch and no pinch without it.
+Environment=MOZ_USE_XINPUT2=1
 ExecStartPre=/bin/touch /run/zygone-started
 # zygone-user runs a command as DESKTOP_USER, if Droidspaces' Environment Variables name one. Else as root.
 ExecStartPre=-/usr/local/bin/zygone-user /usr/bin/pulseaudio --daemonize=yes --exit-idle-time=-1

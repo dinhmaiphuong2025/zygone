@@ -206,6 +206,9 @@ kbase and vgem loaded. The cause is not known. vkcube straight on Zygone showed 
 under the mouse, and Dolphin makes its icons larger with it. A magnifier is the desktop's own, as on any Linux computer.
 To have everything larger, use Zoom in [Zygone's menu](INPUT.md#zygones-menu).
 
+**A pinch does nothing in Firefox on XFCE.** Firefox on X11 hears it only with `MOZ_USE_XINPUT2=1`: see
+[Inside XFCE](desktops/xfce/README.md#inside-xfce).
+
 **The desktop's mouse speed setting does nothing.** A desktop inside Zygone cannot read the mouse itself.
 Use Speed in [Zygone's menu](INPUT.md#the-mouses-speed).
 

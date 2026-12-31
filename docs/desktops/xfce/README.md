@@ -43,6 +43,9 @@ In the container, as root:
   `~/.config/xfce4/xfconf/xfce-perchannel-xml/displays.xml`.
 - **A held finger opens no menu.** Plain touch has no mouse buttons. In touchpad mode a two-finger tap is the
   right button. See [Touch, mouse and keyboard](../../INPUT.md#the-touchscreen-as-a-touchpad).
+- **A pinch zooms in Firefox, but not in Thunar.** Firefox on X11 needs `MOZ_USE_XINPUT2=1`, which
+  [zygone-xfce.service](zygone-xfce.service) sets for all of XFCE. If you added that file before 31 December 2026, get it
+  again. Thunar has no pinch of its own: it zooms with Ctrl and the scroll.
 
 ---
 
