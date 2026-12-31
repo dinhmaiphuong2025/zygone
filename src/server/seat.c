@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <time.h>
 #include <unistd.h>
 
 struct finger {
@@ -33,6 +34,8 @@ struct touch_device {
   struct wl_event_source *source;
   int fd, max_x, max_y, slot;
   bool pressure; /* it has the axis: a slot without pressure is no finger */
+  bool clocked;  /* its events carry the time of now_ms()'s clock */
+  uint32_t time; /* of the packet at hand */
   struct finger fingers[MAX_FINGERS];
   struct pad *pad;       /* the server's, or a real touchpad's own */
   struct touchpad shape; /* a real touchpad's, no width for the touchscreen */
@@ -66,7 +69,7 @@ static void finger_surface_gone(struct wl_listener *listener, void *data) {
 }
 
 static void finger_down(struct server *server, struct finger *finger, int index,
-                        double x, double y) {
+                        uint32_t time, double x, double y) {
   const struct placed *placed = placed_at(server, x, y);
   finger->down = true;
   struct surface *surface = placed ? placed->surface : NULL;
@@ -84,16 +87,17 @@ static void finger_down(struct server *server, struct finger *finger, int index,
   const uint32_t serial = wl_display_next_serial(server->display);
   struct wl_resource *touch;
   FOR_EACH_TOUCH(touch, finger, server)
-  wl_touch_send_down(touch, serial, (uint32_t)now_ms(), surface->resource,
-                     index, to_surface(finger, x, finger->surface_x),
+  wl_touch_send_down(touch, serial, time, surface->resource, index,
+                     to_surface(finger, x, finger->surface_x),
                      to_surface(finger, y, finger->surface_y));
 }
 
-static void finger_up(struct server *server, struct finger *finger, int index) {
+static void finger_up(struct server *server, struct finger *finger, int index,
+                      uint32_t time) {
   const uint32_t serial = wl_display_next_serial(server->display);
   struct wl_resource *touch;
   FOR_EACH_TOUCH(touch, finger, server)
-  wl_touch_send_up(touch, serial, (uint32_t)now_ms(), index);
+  wl_touch_send_up(touch, serial, time, index);
   finger->down = false;
 }
 
@@ -212,12 +216,12 @@ static void end_packet(struct touch_device *device) {
     if (pad)
       continue;
     if (on && !finger->down) {
-      finger_down(server, finger, i, x, y);
+      finger_down(server, finger, i, device->time, x, y);
     } else if (!on && finger->down) {
-      finger_up(server, finger, i);
+      finger_up(server, finger, i, device->time);
     } else {
       FOR_EACH_TOUCH(touch, finger, server)
-      wl_touch_send_motion(touch, (uint32_t)now_ms(), i,
+      wl_touch_send_motion(touch, device->time, i,
                            to_surface(finger, x, finger->surface_x),
                            to_surface(finger, y, finger->surface_y));
     }
@@ -307,11 +311,23 @@ static void start_anew(struct touch_device *device) {
   ask_device(device);
 }
 
+/* When the finger was there, not when the server got to it: that can be a whole
+ * frame later, and a desktop that takes a swipe's speed from two packets read
+ * at once would throw its list. */
+static uint32_t event_ms(const struct touch_device *device,
+                         const struct input_event *event) {
+  if (!device->clocked)
+    return (uint32_t)now_ms();
+  return (uint32_t)((int64_t)event->input_event_sec * 1000 +
+                    event->input_event_usec / 1000);
+}
+
 /* send is false while the panel is off. What the touchscreen says then is
  * still followed, or the first touch after it would be put into the wrong
  * slot. */
 static void handle(struct touch_device *device, const struct input_event *event,
                    bool send) {
+  device->time = event_ms(device, event);
   if (event->type == EV_SYN && event->code == SYN_REPORT) {
     if (send)
       end_packet(device);
@@ -341,7 +357,7 @@ static void handle(struct touch_device *device, const struct input_event *event,
       finger->touching = false; /* its place says nothing of the old one's */
       touchpad_lift(device->pad, device->slot);
       if (finger->down) {
-        finger_up(device->server, finger, device->slot);
+        finger_up(device->server, finger, device->slot, device->time);
         finger_forget(finger);
       }
       if (finger->menu)
@@ -894,6 +910,8 @@ bool server_add_touch(struct server *server, int fd, int max_x, int max_y,
                                   .max_y = max_y,
                                   .pressure = pressure,
                                   .pad = &server->pad};
+  int clock = CLOCK_MONOTONIC;
+  device->clocked = ioctl(fd, EVIOCSCLOCKID, &clock) == 0;
   ask_device(device); /* a finger can come down where the last one was */
   device->source = wl_event_loop_add_fd(server->loop, fd, WL_EVENT_READABLE,
                                         touch_ready, device);
