@@ -61,7 +61,7 @@ final class Backlight {
     private static IBinder builtIn;
     private static Class<?> displays; // a process can load the library behind it only once
 
-    private static IBinder builtInDisplay() throws ReflectiveOperationException {
+    static IBinder builtInDisplay() throws ReflectiveOperationException {
         if (builtIn == null)
             builtIn = display(((long[]) displays().getMethod("getPhysicalDisplayIds").invoke(null))[0]); // Android 10
         return builtIn;

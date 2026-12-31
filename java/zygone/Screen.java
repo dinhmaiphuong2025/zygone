@@ -5,6 +5,7 @@ package zygone;
 import android.content.Context;
 import android.graphics.Matrix;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.os.Binder;
 import android.os.IBinder;
@@ -104,29 +105,21 @@ public final class Screen {
      * Follows Android turning the panel while its UI runs, the way scrcpy does, through the window manager's
      * rotation watcher: a Binder of our own stands in for the hidden IRotationWatcher. zygone holds Android's
      * rotation while the panel is ours, but an app that wants one way up still turns it: the layer is turned
-     * back, and the picture keeps its angle. Without Android's UI, during a takeover, the panel stays as Android
-     * left it.
+     * back, and the picture keeps its angle. Without Android's UI, during a takeover, see uiGone().
      */
-    /**
-     * Up to Android 14, SurfaceFlinger turns the panel back to its own way up when system_server dies
-     * (binderDied(), then onInitializeDisplays() sets ROTATION_0). Android 15 keeps the turn Android left.
-     */
-    private static final boolean RESETS_TURN = android.os.Build.VERSION.SDK_INT < 35;
-
     private static void watchTurns() {
         try {
             IBinder service = (IBinder) Class.forName("android.os.ServiceManager")
                     .getMethod("checkService", String.class).invoke(null, "window");
             if (service == null) { // no window manager: a takeover
-                synchronized (Screen.class) {
-                    if (RESETS_TURN)
-                        androidTurn = 0;
-                }
+                uiGone();
                 return;
             }
             windows = service;
-            if (RESETS_TURN)
-                service.linkToDeath(() -> androidTurned(0), 0);
+            service.linkToDeath(() -> {
+                uiGone();
+                new Thread(Screen::watchNextUi, "next UI").start();
+            }, 0);
             Object manager = Class.forName("android.view.IWindowManager$Stub")
                     .getMethod("asInterface", IBinder.class).invoke(null, service);
             Binder watcher = new Binder() {
@@ -146,7 +139,7 @@ public final class Screen {
                     .invoke(manager, proxy, 0);
             synchronized (Screen.class) {
                 if (!heard)
-                    androidTurn = (Integer) now * 90; // a turn since zygone read it
+                    androidTurned((Integer) now * 90); // a turn since zygone read it
             }
         } catch (ReflectiveOperationException | RuntimeException | android.os.RemoteException e) {
             System.err.println("Android's turns of the panel are not followed: " + e);
@@ -165,6 +158,48 @@ public final class Screen {
             t.apply();
         } catch (ReflectiveOperationException e) {
             System.err.println("the layer cannot follow Android's turn: " + e);
+        }
+    }
+
+    /**
+     * SurfaceFlinger turns the panel back to its own way up when system_server dies (initializeDisplays(), in
+     * AOSP from Android 10 to 16), and a phone maker's may not. So it is set here too, and the turn is 0 on every
+     * phone. The system_server that comes next sets its own.
+     */
+    private static synchronized void uiGone() {
+        heard = false;
+        if (androidTurn == 0)
+            return;
+        System.err.println("Android's UI is gone: the panel is turned back from " + androidTurn);
+        androidTurn = 0;
+        SurfaceControl.Transaction t = new SurfaceControl.Transaction();
+        try {
+            if (monitor == 0) // else the size is the monitor's. A rectangle that is not valid is the whole panel
+                SurfaceControl.Transaction.class
+                        .getMethod("setDisplayProjection", IBinder.class, int.class, Rect.class, Rect.class)
+                        .invoke(t, Backlight.builtInDisplay(), 0, new Rect(0, 0, width, height), new Rect(0, 0, -1, -1));
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            System.err.println("the panel's turn is left to SurfaceFlinger: " + e);
+        }
+        try {
+            turnBack(t);
+            t.apply();
+        } catch (ReflectiveOperationException e) {
+            System.err.println("the layer cannot follow the panel's turn: " + e);
+        }
+    }
+
+    /** A UI that crashed comes back in seconds, turned as it was, and our watcher went with the old one. */
+    private static void watchNextUi() {
+        try {
+            do
+                Thread.sleep(1000);
+            while (Class.forName("android.os.ServiceManager").getMethod("checkService", String.class)
+                    .invoke(null, "window") == null);
+            Thread.sleep(1000); // it refuses a watcher until it has its display, a moment later
+            watchTurns();
+        } catch (ReflectiveOperationException | InterruptedException e) {
+            System.err.println("Android's turns of the panel are not followed: " + e);
         }
     }
 
