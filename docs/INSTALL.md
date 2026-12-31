@@ -36,7 +36,7 @@ root shell and type it whole. Check the phone, then show Clawd, Zygone's own tes
 ```
 
 With no ✗ under MUST HAVE in `check`, go on ([check](USAGE.md#check) explains each line). If Clawd runs in
-and dances, the phone's side works. Volume Down ends him sooner.
+and dances, the phone's side works. Volume Down held for 5 seconds ends him sooner.
 
 **By hand,** with a root solution other than KernelSU, Magisk or APatch: unzip the zip. `bin/zygone` is the
 64-bit program and `bin/zygone-armhf` the 32-bit one. Put the one you need where the module would, and start
@@ -82,6 +82,12 @@ first.
 
 Android runs on underneath, apps and notifications included. One container's desktop is shown at a time. To
 give the phone to Linux alone, read [Takeover](TAKEOVER.md).
+
+### Locking the phone
+
+The desktop is on top of everything of Android's, the lock screen included. While it is shown, whoever wakes the phone
+gets the desktop, with no PIN asked. To lock the phone, go back to Android first and lock it there. The desktop runs
+on, and [the app](#the-app) brings it back after the unlock.
 
 ## The app
 

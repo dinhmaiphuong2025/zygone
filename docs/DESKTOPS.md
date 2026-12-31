@@ -22,7 +22,9 @@ Once the container [has the screen](#give-the-container-the-screen), it sees Zyg
 
 ## The container
 
-Any [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) container that boots systemd.
+Any [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) container that boots systemd. For a new one, the XFCE
+and bspwm images in Droidspaces' Repository have a desktop and its units set up inside: see
+[Desktop images](https://github.com/Droidspaces/Droidspaces-rootfs-builder/blob/main/docs/DESKTOPS.md).
 
 ## Give the container the screen
 

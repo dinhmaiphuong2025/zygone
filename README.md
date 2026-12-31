@@ -11,7 +11,8 @@ Zygone turns a rooted Android phone's screen into a Wayland socket. Share it wit
 [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) container, and the container's desktop comes up on
 the phone's own screen.
 
-Hold Volume Down to go back to Android. Tap a Quick Settings tile to return to the desktop, just as you left it.
+Hold Volume Down for 5 seconds to go back to Android. Tap a Quick Settings tile to return to the desktop, just as you
+left it.
 
 - **Any desktop, unpatched, on the phone's GPU.** Zygone speaks plain Wayland, so the desktop is your choice.
   Booted so far: Plasma, Plasma Mobile, GNOME, Phosh, Hyprland, Niri, Sway, Weston, and XFCE through Xwayland.
@@ -42,7 +43,8 @@ Hold Volume Down to go back to Android. Tap a Quick Settings tile to return to t
 
 3. Give the container the screen in Droidspaces, and set up its desktop's units, once each, on
    [Desktops](docs/DESKTOPS.md#give-the-container-the-screen). Then start the container, and its desktop
-   comes up by itself.
+   comes up by itself. Droidspaces' XFCE and bspwm images have the units inside already: with one of them, follow
+   [Desktop images](https://github.com/Droidspaces/Droidspaces-rootfs-builder/blob/main/docs/DESKTOPS.md) instead.
 4. For the way back from Android, install the [companion app](docs/INSTALL.md#the-app) from the same releases
    page, allow it root, and add its **Linux** tile to the Quick Settings.
 

@@ -27,8 +27,8 @@ how far it got, and [`/data/local/zygone/bin/zygone status`](USAGE.md#status) wh
 Nothing is wrong. `/data/local/zygone/bin/zygone stop` first to start it again.
 
 **`refused: another guest's desktop is shown, end it first`.** `/data/local/zygone/bin/zygone takeover -n
-NAME` while another container's desktop is on the screen. Log out of it, or hold Volume Down, and run it
-again.
+NAME` while another container's desktop is on the screen. Log out of it, or hold Volume Down for 5 seconds, and
+run it again.
 
 **`refused: there is no container 'NAME'`.** Write the name as Droidspaces shows it, in quotes if it has a
 space.
@@ -118,6 +118,14 @@ root. Update Zygone.
 **The desktop is gone after Back to Android.** Without a takeover it only waits: tap [the app](INSTALL.md#the-app)
 or its tile, or run `/data/local/zygone/bin/zygone show`.
 
+**Holding Volume Down does not go back to Android.** It takes 5 whole seconds. The key is the desktop's volume too, and
+a shorter hold only turns that down a step. The quicker way is the bar on the screen's edge, then More, then Return.
+If 5 seconds do nothing either, look for `Volume Down` in `/data/local/zygone/log`: Zygone writes it whenever a hold was
+long enough. If it is missing, [report it](#report-a-bug).
+
+**The power key brings up the desktop instead of the lock screen.** The desktop is on top of the lock screen too. Go back
+to Android before you lock the phone: see [Locking the phone](INSTALL.md#locking-the-phone).
+
 **The desktop does not come back right after a takeover ended on Volume Down.** Nobody can connect for 5
 seconds after that. Restart its service then, as root in the container: `systemctl restart zygone-plasma`, or
 your desktop's.
@@ -193,6 +201,10 @@ kbase and vgem loaded. The cause is not known. vkcube straight on Zygone showed 
 **A finger held on XFCE's desktop opens no menu.** Plain touch has no mouse buttons. Switch to touchpad mode
 (Zygone's menu, Touch, Touchpad, or a four-finger tap) and tap with two fingers for the right button. See
 [Touch, mouse and keyboard](INPUT.md#the-touchscreen-as-a-touchpad).
+
+**A pinch does not zoom the whole screen.** Zygone has no magnifier. In touchpad mode it hands a pinch to the program
+under the mouse, and Dolphin makes its icons larger with it. A magnifier is the desktop's own, as on any Linux computer.
+To have everything larger, use Zoom in [Zygone's menu](INPUT.md#zygones-menu).
 
 **The desktop's mouse speed setting does nothing.** A desktop inside Zygone cannot read the mouse itself.
 Use Speed in [Zygone's menu](INPUT.md#the-mouses-speed).

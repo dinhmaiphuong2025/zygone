@@ -86,7 +86,7 @@ body:
       label: Steps to make it happen
       placeholder: |
         1. Start the container, the desktop shows
-        2. Hold Volume Down
+        2. Hold Volume Down for 5 seconds
         3. ...
     validations:
       required: true
