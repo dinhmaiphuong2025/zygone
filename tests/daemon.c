@@ -69,10 +69,13 @@ void cli_error(const char *format, ...) {}
 int clawd_run(const char *path, int seconds, const char *status) { return 0; }
 /* 5 while a monitor is plugged in, and the one kept as the last */
 static long long *plugged, *last;
+/* The fastest that Android lets the phone's panel run. */
+static long long *limit;
 bool screen_read(struct screen_info *screen, long long monitor) {
-  *screen = *plugged && (monitor == ANY_MONITOR || monitor == *plugged)
-                ? (struct screen_info){1920, 1080, 60, 530, 300, 0, 0, *plugged}
-                : (struct screen_info){1080, 2340, 90, 70, 150, 0, 0, 0};
+  *screen =
+      *plugged && (monitor == ANY_MONITOR || monitor == *plugged)
+          ? (struct screen_info){1920, 1080, 60, 530, 300, 0, 0, *plugged}
+          : (struct screen_info){1080, 2340, (int)*limit, 70, 150, 0, 0, 0};
   return true;
 }
 static long long taken;
@@ -338,9 +341,15 @@ static void taken_over(void) {
   says((struct screen_message){.type = SCREEN_PICTURE});
   while (hears(&message) && message.type != CONTROL_PIN) {
   }
+  *limit = 60; /* since the desktop was shown */
   kill(getppid(), SIGUSR2);
-  while (!*said && hears(&message))
-    *said = message.type == CONTROL_EMPTY ? message.empty_ms : 0;
+  int given = 0;
+  while (!*said && hears(&message)) {
+    if (message.type == CONTROL_EMPTY)
+      given = message.empty_ms;
+    if (message.type == CONTROL_WAKE && message.hz == 60)
+      *said = given;
+  }
 }
 static bool time_to_restart(void) {
   return write_file(REQUEST, "takeover\n", 9, 0600) &&
@@ -604,7 +613,8 @@ static const struct {
     {"a link in the guest's folder changes no file of the phone", folder_links},
     {"a folder in the way of a pipe is moved aside, and the modes are right",
      folder_in_the_way},
-    {"a takeover of a desktop that is shown gives it time to restart",
+    {"a takeover of a desktop that is shown gives it time to restart, and the "
+     "panel's rate as it is by then",
      time_to_restart},
     {"a desktop moves to a monitor and back, also when that is unplugged",
      moved},
@@ -628,11 +638,13 @@ int main(int argc, char **argv) {
   said = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS,
               -1, 0);
   plugged = (long long *)said + 1;
+  limit = (long long *)said + 3;
   last = plugged + 1;
   for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
     int status = 0;
     *said = 0;
     *plugged = *last = 0;
+    *limit = 90;
     const pid_t pid = fork();
     if (pid == 0) {
       setpgid(0, 0); /* so that what it started goes with it */

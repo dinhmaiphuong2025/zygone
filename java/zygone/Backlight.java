@@ -63,8 +63,12 @@ final class Backlight {
 
     static IBinder builtInDisplay() throws ReflectiveOperationException {
         if (builtIn == null)
-            builtIn = display(((long[]) displays().getMethod("getPhysicalDisplayIds").invoke(null))[0]); // Android 10
+            builtIn = display(builtInId());
         return builtIn;
+    }
+
+    static long builtInId() throws ReflectiveOperationException {
+        return ((long[]) displays().getMethod("getPhysicalDisplayIds").invoke(null))[0]; // Android 10
     }
 
     /** SurfaceFlinger's display of that id, null when it is not there. */

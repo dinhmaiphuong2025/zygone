@@ -197,9 +197,11 @@ static void volume(int screen_fd, int louder) {
   send_fd(screen_fd, &message, sizeof(message), -1);
 }
 
-static void power(int screen_fd, bool on, int backlight) {
-  const struct control_message message = {
-      .type = on ? CONTROL_WAKE : CONTROL_SLEEP, .backlight = backlight};
+static void power(int screen_fd, bool on, int backlight, int hz) {
+  const struct control_message message = {.type =
+                                              on ? CONTROL_WAKE : CONTROL_SLEEP,
+                                          .backlight = backlight,
+                                          .hz = hz};
   send_fd(screen_fd, &message, sizeof(message), -1);
 }
 
@@ -844,7 +846,7 @@ static enum end visit(struct daemon *d, int first) {
         volume(pair[0], 1);
       if (pressed.power && ours) {
         asleep = !asleep;
-        power(pair[0], !asleep, backlight);
+        power(pair[0], !asleep, backlight, screen.hz);
       } else if (pressed.power && keys) {
         power_key(pair[0]);
       }
@@ -895,6 +897,11 @@ static enum end visit(struct daemon *d, int first) {
       } else if (!*name) {
         if (takeover_allowed()) {
           answer("taking over, for the desktop that is shown");
+          /* The takeover holds the panel's rate, and Android's limit for it may
+           * have changed since the desktop was first shown. */
+          struct screen_info now;
+          if (screen_read(&now, 0))
+            screen.hz = now.hz;
           const int level = take_over(NULL);
           if (level < 0) /* nothing was stopped */
             continue;
@@ -908,7 +915,7 @@ static enum end visit(struct daemon *d, int first) {
                   sizeof(struct control_message), -1);
           /* SurfaceFlinger turned the panel off and on, without its light,
            * and Android may have switched the touchscreen off on its way */
-          power(pair[0], true, backlight);
+          power(pair[0], true, backlight, screen.hz);
           input_wake_touch(&input);
           keys = guest_keys(pair[0], &input, true);
         } else {
@@ -1027,7 +1034,8 @@ static enum end visit(struct daemon *d, int first) {
   }
   floor_release("");
   if (asleep) {
-    power(pair[0], true, backlight); /* or the way back would not be seen */
+    power(pair[0], true, backlight,
+          screen.hz); /* or the way back would not be seen */
     usleep(500000);
   }
   input_close(&input);

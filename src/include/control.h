@@ -95,7 +95,8 @@ struct pen {
 
 struct control_message {
   int32_t type;
-  int32_t width, height, hz, width_mm, height_mm, top; /* SHOW: the screen */
+  /* SHOW: the screen. WAKE has its hz too, which a takeover holds */
+  int32_t width, height, hz, width_mm, height_mm, top;
   int64_t monitor;   /* SHOW: its id, or 0 for the phone's own. MONITOR: one
                       * that is plugged in, or 0 */
   int32_t backlight; /* SHOW, WAKE: 0 to 255, or -1 to leave it alone */

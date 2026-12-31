@@ -214,7 +214,7 @@ public final class Screen {
      * Called by serve() when the panel is ours. backlight is 0 to 255, or -1 when Android's UI still
      * runs and takes care of it. The rest is which panel: another one than before, if it was hidden meanwhile.
      */
-    private static void show(int backlight, long monitor, int width, int height) throws Exception {
+    private static void show(int backlight, long monitor, int width, int height, int hz) throws Exception {
         Screen.backlight = backlight;
         SurfaceControl.Transaction t = new SurfaceControl.Transaction();
         if (monitor != 0 && !Monitor.take(t, monitor, width, height)) {
@@ -244,6 +244,7 @@ public final class Screen {
                 Monitor.watch(context, () -> unplugged(controlFd));
             return;
         }
+        Power.pinRefreshRate(hz);
         String way = Backlight.set(backlight);
         System.err.println(way == null ? "no way to set the backlight" : "backlight " + backlight + ", " + way);
     }
@@ -273,9 +274,11 @@ public final class Screen {
     }
 
     /** Called by serve() for the power key, while Android's UI is gone. -1 is off, else the backlight. */
-    private static void power(int backlight) {
-        if (backlight < 0)
+    private static void power(int backlight, int hz) {
+        if (backlight < 0) {
+            Power.stopPinning();
             Backlight.set(0);
+        }
         try {
             Backlight.power(backlight >= 0);
         } catch (ReflectiveOperationException | RuntimeException e) {
@@ -284,6 +287,7 @@ public final class Screen {
         if (backlight >= 0) {
             if (Screen.backlight < 0) // a takeover of a desktop that was shown: the panel is ours from now on
                 Screen.backlight = backlight;
+            Power.pinRefreshRate(hz);
             Backlight.set(Screen.backlight); // the panel loses it when off
         }
     }

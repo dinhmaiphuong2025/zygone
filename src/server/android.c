@@ -18,6 +18,7 @@
 #include <pthread.h>
 #include <semaphore.h>
 #include <stdarg.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
@@ -193,6 +194,13 @@ static void call(struct screen *screen, jmethodID method, jint value) {
   called(screen);
 }
 
+static void power(struct screen *screen, jint backlight) {
+  (*screen->env)
+      ->CallStaticVoidMethod(screen->env, screen->java, screen->power,
+                             backlight, screen->panel.hz);
+  called(screen);
+}
+
 /* The guest may be shown on another screen than before. */
 static void show(struct screen *screen, const struct control_message *m) {
   struct panel *panel = &screen->panel;
@@ -214,7 +222,7 @@ static void show(struct screen *screen, const struct control_message *m) {
   (*screen->env)
       ->CallStaticVoidMethod(screen->env, screen->java, screen->show,
                              m->backlight, (jlong)m->monitor, m->width,
-                             m->height);
+                             m->height, m->hz);
   called(screen);
   if (another)
     layer_size(m->width, m->height);
@@ -336,10 +344,14 @@ static bool obey(int control_fd, struct screen *screen) {
   case CONTROL_SLEEP:
     server_lock_key(screen->server); /* first: then it hears nothing */
     server_sleep(screen->server);
-    call(screen, screen->power, -1);
+    power(screen, -1);
     break;
   case CONTROL_WAKE:
-    call(screen, screen->power, message.backlight);
+    if (message.hz != screen->panel.hz) { /* a takeover of a shown desktop */
+      screen->panel.hz = message.hz;
+      server_resized(screen->server);
+    }
+    power(screen, message.backlight);
     server_show(screen->server);
     break;
   case CONTROL_POWER: {
@@ -386,6 +398,49 @@ static void *listen_for_vsync(void *ready) {
   while (choreographer)
     ALooper_pollOnce(-1, NULL, NULL, NULL);
   return NULL;
+}
+
+#define PACED 21    /* refreshes, a quarter of a second at 90 Hz */
+#define NONE_MS 100 /* no refresh for this long: the panel is off */
+
+/* Not on the stack: a refresh that never came may still be told of later. */
+static struct {
+  int64_t last, took[PACED];
+  int count;
+} paced;
+
+static void pace_refreshed(int64_t time, void *data) {
+  (void)data;
+  if (paced.last && paced.count < PACED)
+    paced.took[paced.count++] = time - paced.last;
+  paced.last = time;
+}
+
+static int shorter(const void *a, const void *b) {
+  const int64_t x = *(const int64_t *)a, y = *(const int64_t *)b;
+  return (x > y) - (x < y);
+}
+
+/* From the same clock as the guest's frames, whatever SurfaceFlinger says its
+ * mode is. The middle one, as this thread may miss a refresh. */
+JNIEXPORT jfloat JNICALL Java_zygone_Power_pace(JNIEnv *env, jclass java) {
+  (void)env;
+  (void)java;
+  ALooper_prepare(0);
+  AChoreographer *const clock = AChoreographer_getInstance();
+  memset(&paced, 0, sizeof(paced));
+  while (clock && paced.count < PACED) {
+    const int64_t last = paced.last;
+    AChoreographer_postFrameCallback64(clock, pace_refreshed, NULL);
+    while (paced.last == last)
+      if (ALooper_pollOnce(NONE_MS, NULL, NULL, NULL) == ALOOPER_POLL_TIMEOUT)
+        return 0;
+  }
+  if (!clock)
+    return 0;
+  qsort(paced.took, PACED, sizeof(paced.took[0]), shorter);
+  const int64_t middle = paced.took[PACED / 2];
+  return middle > 0 ? 1e9f / (float)middle : 0;
 }
 
 /* Called from the server's thread: Android passes it on to the other one. */
@@ -436,9 +491,9 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
       .control_fd = control_fd,
       .env = env,
       .java = (*env)->NewGlobalRef(env, java),
-      .show = (*env)->GetStaticMethodID(env, java, "show", "(IJII)V"),
+      .show = (*env)->GetStaticMethodID(env, java, "show", "(IJIII)V"),
       .hide = (*env)->GetStaticMethodID(env, java, "hide", "()V"),
-      .power = (*env)->GetStaticMethodID(env, java, "power", "(I)V"),
+      .power = (*env)->GetStaticMethodID(env, java, "power", "(II)V"),
       .sleep = (*env)->GetStaticMethodID(env, java, "sleepOrWake", "()Z"),
       .pin = (*env)->GetStaticMethodID(env, java, "pin", "(I)V"),
       .touched = (*env)->GetStaticMethodID(env, java, "touched", "()V"),
