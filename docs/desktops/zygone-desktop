@@ -24,8 +24,10 @@ if [ "$(id -u)" = 0 ]; then
 		log "DESKTOP_USER names no user of this container: $user"
 		exit 1
 	}
-	# What a login would do, and there is none here.
-	export HOME="$(getent passwd "$user" | cut -d: -f6)" USER="$user" LOGNAME="$user" XDG_RUNTIME_DIR="/run/user/$uid"
+	# What a login would do, and there is none here. So not /run/user either, where a login hides what is there and
+	# its end deletes it: a program that starts after an SSH visit would not find the desktop.
+	export HOME="$(getent passwd "$user" | cut -d: -f6)" USER="$user" LOGNAME="$user"
+	export XDG_RUNTIME_DIR="/run/zygone-desktop/$uid"
 	mkdir -p -m 700 "$XDG_RUNTIME_DIR" && chown "$user" "$XDG_RUNTIME_DIR" || exit 1
 	# Not runuser, which stays as the parent and takes 2 seconds to pass a stop on.
 	[ "$uid" = 0 ] || exec setpriv --reuid "$uid" --regid "$(id -g "$user")" --init-groups "$0" "$@"
