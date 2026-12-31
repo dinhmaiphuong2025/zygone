@@ -156,7 +156,7 @@ like any other in shared memory.
 - **ANGLE by itself.** The first program has the phone's driver tried in a process of its own (`virgl_driver()`). When it
   fails or crashes, every server takes the ANGLE that Android ships, OpenGL ES on the vendor's Vulkan, and the log
   says so. A driver that starts and draws wrong is not noticed.
-- **Three lines of upstream's are changed** as it is built, each with its reason in the `Makefile`.
+- **A few lines of upstream's are changed** as it is built, each with its reason in the `Makefile`.
 - **The log** has each server's start and end. What virglrenderer itself says goes to logcat, tag `zygone`, as a guest
   decides how much that is.
 

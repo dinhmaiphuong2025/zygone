@@ -267,9 +267,15 @@ $(VGEN)/vrend_formats.c: $(VIRGL)/src/vrend/vrend_formats.c | $(VGEN)/epoxy
 	sed '/^  add_formats(gles_bit10_formats);$$/d' $< > $@
 # Where OpenGL ES has dual-source blending it asks for that in every fragment shader, and Adreno then links none that
 # has more than one output, which is any with gl_FragColor. Mali has no such extension, and draws without it.
+# A finished picture goes back to the guest as BGRA, and it read RGBA into new memory, swapped red and blue there one
+# pixel at a time and copied that. The driver can give BGRA right where the guest has it.
 $(VGEN)/vrend_renderer.c: $(VIRGL)/src/vrend/vrend_renderer.c | $(VGEN)/epoxy
 	@grep -c '"GL_ARB_blend_func_extended", "GL_EXT_blend_func_extended" ),$$' $< | grep -qx 1 || { echo "$@: virglrenderer changed"; false; }
-	sed 's/"GL_ARB_blend_func_extended", "GL_EXT_blend_func_extended" ),$$/"GL_ARB_blend_func_extended" ),/' $< > $@
+	sed -e 's/"GL_ARB_blend_func_extended", "GL_EXT_blend_func_extended" ),$$/"GL_ARB_blend_func_extended" ),/' \
+		-e 's|^   /\* if we are asked to invert and reading from a front.*|   bool swizzle = vrend_state.use_gles \&\& vrend_format_is_bgra(fmt);\n   if (swizzle \&\& epoxy_has_gl_extension("GL_EXT_read_format_bgra")) {\n      format = GL_BGRA;\n      swizzle = false;\n   }\n&|' \
+		-e 's/^   if (vrend_state.use_gles && vrend_format_is_bgra(res->base.format))/   if (swizzle)/' \
+		-e 's/^      if (format != GL_RGBA && /&format != GL_BGRA \&\& /' $< > $@
+	@grep -c '^   if (swizzle)' $@ | grep -qx 2 || { echo "$@: virglrenderer changed"; rm -f $@; false; }
 # The driver's libraries by a variable, for src/virgl/server.c to take Android's ANGLE. Four lines, one of them for
 # macOS.
 $(VGEN)/dispatch_common.c: $(EPOXY)/src/dispatch_common.c | $(VGEN)/epoxy
