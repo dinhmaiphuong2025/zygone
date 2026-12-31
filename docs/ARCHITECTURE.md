@@ -224,7 +224,8 @@ locks by the same settings as always. Turning only the panel off, as a takeover 
 a Zygone that died would leave a dark phone. `GO_TO_SLEEP_FLAG_NO_DOZE` leaves out the always-on display, which is a
 picture of SurfaceFlinger's with the guest's layer on top. The wake lock is let go meanwhile, so a phone that a call wakes
 goes back to sleep, and the first touch takes it again. The guest gets a tap of `KEY_SCREENLOCK`, not of `KEY_POWER`:
-Plasma answers that with its logout screen, and GNOME suspends. A desktop that connects as root gets neither.
+Plasma answers that with its logout screen, and GNOME suspends. A desktop that connects as root gets neither. In a
+takeover, where Power is `CONTROL_SLEEP` and only the panel goes off, the guest gets the same tap.
 
 The menu's brightness never goes through `zygone`. The screen process sets it itself through Java's
 `Screen.brightness()`: with Android's UI up through `IDisplayManager.setBrightness()`, so Android keeps it as its

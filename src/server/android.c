@@ -334,6 +334,7 @@ static bool obey(int control_fd, struct screen *screen) {
     call(screen, screen->hide, 0);
     break;
   case CONTROL_SLEEP:
+    server_lock_key(screen->server); /* first: then it hears nothing */
     server_sleep(screen->server);
     call(screen, screen->power, -1);
     break;

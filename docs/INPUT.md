@@ -141,8 +141,8 @@ Zygone does not take the touchscreen on a phone without a Volume Down key: there
 
 ### Locking the desktop
 
-As it puts the phone to sleep, Power taps the lock key that some keyboards have, `XF86ScreenSaver`, for the desktop. It
-needs two things:
+As it turns the screen off, Power taps the lock key that some keyboards have, `XF86ScreenSaver`, for the desktop, in a
+takeover too. It needs two things:
 
 1. **[A desktop that is not root](DESKTOPS.md#a-desktop-that-is-not-root).** As root it hears nothing of Power: some lock
    screens, Plasma's on Ubuntu 26.04 among them, never let root back in.
@@ -158,8 +158,6 @@ What the key does is the desktop's to say:
   ```
 
 - **Sway** the same, in its config: `bindcode 160 exec swaylock -f`. By its name Sway takes the key for another one.
-
-In a takeover Power only turns the screen off, and the desktop hears nothing of it.
 
 ---
 
