@@ -54,6 +54,7 @@ it on the panel**.
 ## 3. Daily use
 
 - [x] The power key turns the panel off and on during `--takeover`
+- [ ] Without one it puts the phone to sleep and taps the desktop's lock key: on the emulator, not on a phone yet
 - [x] USB mouse, plugged in while the desktop runs
 - [x] USB keyboard, the same way: a Galaxy S10 that acted as one
 - [x] The desktop starts below the camera notch, on the A16

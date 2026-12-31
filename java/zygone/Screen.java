@@ -11,6 +11,7 @@ import android.os.IBinder;
 import android.os.Parcel;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.view.Surface;
 import android.view.SurfaceControl;
 
@@ -252,6 +253,34 @@ public final class Screen {
         }
     }
 
+    private static PowerManager manager() {
+        return (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+    }
+
+    private static final int POWER_BUTTON = 4, NO_DOZE = 1; // PowerManager.GO_TO_SLEEP_, from Android 10 to 17
+
+    /**
+     * Called by serve() for the power key while Android's UI runs: true when the phone goes to sleep, as its own
+     * key would have it, lock screen included. Really asleep, not only dark, so it saves the battery, and Android
+     * may wake it for a call. Not into the doze that shows the always-on display: the guest would be seen instead.
+     */
+    private static boolean sleepOrWake() {
+        try {
+            PowerManager power = manager();
+            if (power.isInteractive()) {
+                if (awake.isHeld())
+                    awake.release(); // or a phone that a call wakes would stay on for good, see touched()
+                PowerManager.class.getMethod("goToSleep", long.class, int.class, int.class)
+                        .invoke(power, SystemClock.uptimeMillis(), POWER_BUTTON, NO_DOZE);
+                return true;
+            }
+            stayAwake(); // which wakes it
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            System.err.println("the power key does nothing: " + e);
+        }
+        return false;
+    }
+
     /**
      * Called by serve() for the menu's brightness, in percent: sets it, or with 0 only reads it. Returns the
      * panel's brightness in percent, or 0 when it is not known. With Android's UI up it goes through Android's
@@ -381,6 +410,8 @@ public final class Screen {
     /** Called by serve() at most every 100 ms while a finger is on the guest. */
     private static void touched() {
         Power.interaction();
+        if (backlight < 0 && awake != null && !awake.isHeld() && manager().isInteractive())
+            stayAwake(); // something else than our power key woke it, a call or a fingerprint, and it is used
     }
 
     private static Context context; // the system's: there is no app
@@ -398,7 +429,7 @@ public final class Screen {
                 Object main = thread.getMethod("systemMain").invoke(null);
                 context = (Context) thread.getMethod("getSystemContext").invoke(main);
             }
-            awake = ((PowerManager) context.getSystemService(Context.POWER_SERVICE)).newWakeLock(monitor != 0
+            awake = manager().newWakeLock(monitor != 0
                     ? PowerManager.PARTIAL_WAKE_LOCK
                     : PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "zygone:screen");
             awake.acquire(); // until this process ends, or hide()

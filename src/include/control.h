@@ -74,6 +74,8 @@ enum control_type {
                          itself, in percent */
   CONTROL_TURNS,      /* which orientations the menu's arrows leave out */
   CONTROL_AUTO,       /* the picture turns with the phone, or not */
+  CONTROL_POWER,      /* the power key, with Android's UI up: the phone goes to
+                         sleep, or wakes */
 };
 
 /* A real touchpad: where its axes begin and how long they are, in its own

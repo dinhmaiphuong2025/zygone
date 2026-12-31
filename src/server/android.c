@@ -43,7 +43,7 @@ struct screen {
   JNIEnv *env;
   JavaVM *vm; /* for tilt.c's thread, as env is this one's */
   jclass java;
-  jmethodID show, hide, power, pin, touched, brightness, sensors;
+  jmethodID show, hide, power, sleep, pin, touched, brightness, sensors;
   long long active_at, touched_at; /* ms */
   bool follow, lit;                /* auto-rotate is on; the guest is seen */
 };
@@ -341,6 +341,15 @@ static bool obey(int control_fd, struct screen *screen) {
     call(screen, screen->power, message.backlight);
     server_show(screen->server);
     break;
+  case CONTROL_POWER: {
+    const bool sleeps =
+        (*screen->env)
+            ->CallStaticBooleanMethod(screen->env, screen->java, screen->sleep);
+    called(screen);
+    if (sleeps)
+      server_lock_key(screen->server);
+    break;
+  }
   }
   if (!tilt_follow(screen->follow && screen->lit && !screen->on_monitor,
                    (struct tilt_events){sensors, tilted, screen}))
@@ -429,6 +438,7 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
       .show = (*env)->GetStaticMethodID(env, java, "show", "(IJII)V"),
       .hide = (*env)->GetStaticMethodID(env, java, "hide", "()V"),
       .power = (*env)->GetStaticMethodID(env, java, "power", "(I)V"),
+      .sleep = (*env)->GetStaticMethodID(env, java, "sleepOrWake", "()Z"),
       .pin = (*env)->GetStaticMethodID(env, java, "pin", "(I)V"),
       .touched = (*env)->GetStaticMethodID(env, java, "touched", "()V"),
       .brightness = (*env)->GetStaticMethodID(env, java, "brightness", "(I)I"),
@@ -436,8 +446,8 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
   };
   panel_camera(&screen.panel, cutout != 0 || top <= 0);
   if ((*env)->GetJavaVM(env, &screen.vm) != 0 || !screen.window ||
-      !screen.show || !screen.hide || !screen.power || !screen.pin ||
-      !screen.touched || !screen.brightness || !screen.sensors ||
+      !screen.show || !screen.hide || !screen.power || !screen.sleep ||
+      !screen.pin || !screen.touched || !screen.brightness || !screen.sensors ||
       ANativeWindow_setBuffersGeometry(screen.window, width, height,
                                        WINDOW_FORMAT_RGBA_8888) != 0)
     return JNI_FALSE;

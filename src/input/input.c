@@ -136,6 +136,11 @@ static bool is_clone(int fd) {
          !strcmp(phys, CLONE);
 }
 
+/* The buttons the guest gets, so Android does not. */
+static bool is_guests(unsigned int key) {
+  return key == KEY_VOLUMEUP || key == KEY_VOLUMEDOWN || key == KEY_POWER;
+}
+
 static void no_clones(struct input *input) {
   for (int i = 0; i < MAX_KEYS; i++)
     input->clones[i] = -1;
@@ -289,7 +294,7 @@ bool input_new_device(struct input *input, int *fd, bool *keyboard, bool *mouse,
 }
 
 /* A device as Android knows it: the same name and ids, so the same key layout,
- * with its keys but the volume keys, and its switches: MediaTek's headphone
+ * with its keys but the guest's, and its switches: MediaTek's headphone
  * jack has them beside a headset's volume keys, and a cover's may be with the
  * phone's own. -1 if there is no uinput. */
 static int clone_of(int fd, const struct abilities *a) {
@@ -302,7 +307,7 @@ static int clone_of(int fd, const struct abilities *a) {
   bool ok =
       ioctl(u, UI_SET_EVBIT, EV_KEY) == 0 && ioctl(u, UI_SET_PHYS, CLONE) == 0;
   for (unsigned int k = 0; ok && k < KEY_CNT; k++)
-    if (has_bit(a->key, k) && k != KEY_VOLUMEUP && k != KEY_VOLUMEDOWN)
+    if (has_bit(a->key, k) && !is_guests(k))
       ok = ioctl(u, UI_SET_KEYBIT, k) == 0;
   for (unsigned int s = 0; ok && s < SW_CNT; s++)
     if (has_bit(a->sw, s))
@@ -344,11 +349,9 @@ bool input_take_keys(struct input *input) {
   input->keys_taken = true; /* so input_give_keys() undoes a half */
   for (int i = 0; i < input->key_count; i++) {
     const struct abilities a = abilities(input->keys[i]);
-    if (!has_bit(a.key, KEY_VOLUMEUP) && !has_bit(a.key, KEY_VOLUMEDOWN))
-      continue;
-    bool others = false;
+    bool others = false; /* and one of the guest's, or it was not opened */
     for (unsigned int k = 0; k < KEY_CNT && !others; k++)
-      others = has_bit(a.key, k) && k != KEY_VOLUMEUP && k != KEY_VOLUMEDOWN;
+      others = has_bit(a.key, k) && !is_guests(k);
     for (unsigned int s = 0; s < SW_CNT; s++)
       others |= has_bit(a.sw, s);
     if (others && (input->clones[i] = clone_of(input->keys[i], &a)) < 0) {
@@ -555,10 +558,8 @@ struct pressed input_pressed(struct input *input, int index) {
     pressed.volume_down_released = true;
   }
   for (size_t i = 0; size > 0 && i < (size_t)size / sizeof(events[0]); i++) {
-    const bool volume =
-        events[i].type == EV_KEY &&
-        (events[i].code == KEY_VOLUMEUP || events[i].code == KEY_VOLUMEDOWN);
-    if (clone >= 0 && !volume &&
+    const bool guests = events[i].type == EV_KEY && is_guests(events[i].code);
+    if (clone >= 0 && !guests &&
         write(clone, &events[i], sizeof(events[i])) < 0) {
       /* a full copy loses that key, as a busy device would */
     }

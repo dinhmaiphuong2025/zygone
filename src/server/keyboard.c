@@ -149,10 +149,26 @@ void keyboard_caps(struct server *server, bool on) {
   keyboard_key(server, KEY_CAPSLOCK, false);
 }
 
-void server_volume(struct server *server, bool up) {
-  const uint32_t key = up ? KEY_VOLUMEUP : KEY_VOLUMEDOWN;
+static void tap(struct server *server, uint32_t key) {
   keyboard_key(server, key, true);
   keyboard_key(server, key, false);
+}
+
+void server_volume(struct server *server, bool up) {
+  tap(server, up ? KEY_VOLUMEUP : KEY_VOLUMEDOWN);
+}
+
+void server_lock_key(struct server *server) {
+  uid_t user = 0;
+  if (server->keyboard.focus)
+    wl_client_get_credentials(
+        wl_resource_get_client(server->keyboard.focus->resource), NULL, &user,
+        NULL);
+  if (user == 0)
+    server_log("the desktop is not told to lock itself: it runs as root, which "
+               "a lock screen may never let back in");
+  else
+    tap(server, KEY_SCREENLOCK);
 }
 
 void keyboard_release_all(struct server *server) {

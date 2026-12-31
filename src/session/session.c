@@ -203,6 +203,21 @@ static void power(int screen_fd, bool on, int backlight) {
   send_fd(screen_fd, &message, sizeof(message), -1);
 }
 
+/* Without a takeover: Android puts the phone to sleep and wakes it, and the
+ * screen process asks it to. */
+static void power_key(int screen_fd) {
+  const struct control_message message = {.type = CONTROL_POWER};
+  /* The key woke the kernel for a moment only, and it must not sleep again
+   * before Android was asked. Two seconds, in ns. */
+  static const char awake[] = "zygone.power 2000000000";
+  const int fd = open("/sys/power/wake_lock", O_WRONLY | O_CLOEXEC);
+  if (fd < 0 || write(fd, awake, sizeof(awake) - 1) < 0)
+    perror("/sys/power/wake_lock");
+  if (fd >= 0)
+    close(fd);
+  send_fd(screen_fd, &message, sizeof(message), -1);
+}
+
 /* What `zygone mouse`, `touchpad`, `rotate`, `auto-rotate`, `orientations` and
  * `scale` kept. */
 static void send_mouse(int screen_fd) {
@@ -288,19 +303,19 @@ static void pin(int screen_fd, bool on) {
   send_fd(screen_fd, &message, sizeof(message), -1);
 }
 
-/* The volume keys are the guest's while it is shown, and Android's media volume
- * on the speaker waits at its top, so the guest's volume is the one. In a
- * takeover nobody else reads the keys; without one they are taken from
- * Android, and a phone that cannot pass its power key on keeps today's two
- * volumes. */
+/* The volume keys and Power are the guest's while it is shown, and Android's
+ * media volume on the speaker waits at its top, so the guest's volume is the
+ * one. In a takeover nobody else reads the keys; without one they are taken
+ * from Android, and a phone that cannot pass its other keys on keeps them
+ * Android's, with two volumes. */
 static bool guest_keys(int screen_fd, struct input *input, bool takeover) {
   const bool keys = takeover || input_take_keys(input);
   if (keys)
     pin(screen_fd, true);
   else
     printf(
-        "the volume keys stay Android's: another program holds them, or there "
-        "is no /dev/uinput to pass Power on\n");
+        "the phone's keys stay Android's: another program holds them, or there "
+        "is no /dev/uinput to pass its other keys on\n");
   return keys;
 }
 
@@ -747,7 +762,7 @@ static enum end visit(struct daemon *d, int first) {
   bool ours = booted != NULL;
   bool hidden = false; /* Android's UI shows, the guest stays: no takeover */
   bool shown = false;  /* a window was shown: the screen ends after the last */
-  bool keys = false;   /* the volume keys are the guest's */
+  bool keys = false;   /* the volume keys and Power are the guest's */
   enum end end = END_GUEST;
 
   for (bool done = false; !done;) {
@@ -830,6 +845,8 @@ static enum end visit(struct daemon *d, int first) {
       if (pressed.power && ours) {
         asleep = !asleep;
         power(pair[0], !asleep, backlight);
+      } else if (pressed.power && keys) {
+        power_key(pair[0]);
       }
     }
     /* Held, for when nothing else answers. Without a takeover Android's UI

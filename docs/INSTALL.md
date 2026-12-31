@@ -18,7 +18,7 @@ A few parts need more, and without them Zygone goes on without that part:
 | The menu's brightness while Android's UI is on | Android 12 | The row reads "-". During a takeover it works from Android 10 |
 | Each picture waits until the screen took the one before | Android 12 | A desktop faster than the screen draws pictures that are never shown |
 | Android's touch boost, a faster CPU under a finger | Android 11, and a phone maker that ships the newer power service | No boost |
-| The volume keys on the desktop's own volume, without a takeover | `/dev/uinput` and a Linux kernel 4.5 or newer | The keys stay Android's, and the two volumes stack |
+| The volume keys on the desktop's own volume, and Power for the desktop, without a takeover | `/dev/uinput` and a Linux kernel 4.5 or newer | The keys stay Android's: the two volumes stack, and Power locks only Android |
 | The GPU held fast while the desktop is in use | A MediaTek, Snapdragon or Exynos GPU: Zygone's `check` command names it | The GPU's own pace. On a Mali-G57 a dragged window went 52 frames a second against 85: see [Devices](DEVICES.md#dragging-a-window) |
 
 ## Install
@@ -85,9 +85,11 @@ give the phone to Linux alone, read [Takeover](TAKEOVER.md).
 
 ### Locking the phone
 
-The desktop is on top of everything of Android's, the lock screen included. While it is shown, whoever wakes the phone
-gets the desktop, with no PIN asked. To lock the phone, go back to Android first and lock it there. The desktop runs
-on, and [the app](#the-app) brings it back after the unlock.
+Press Power. The phone goes to sleep and Android locks itself, as without Zygone. Press it again and the desktop is back:
+it is on top of everything of Android's, the lock screen included. Android asks for its PIN when you go back to it.
+
+So whoever wakes the phone gets the desktop, unless that locks itself too. Power tells it to, if it does not run as root:
+see [locking the desktop](INPUT.md#locking-the-desktop).
 
 ## The app
 

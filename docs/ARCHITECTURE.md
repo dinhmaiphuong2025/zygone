@@ -213,11 +213,18 @@ own, its `volume_music_speaker` setting: audioserver's copy may still be a pin t
 left. In a takeover audioserver's copy is all there is, and the restart of `system_server` pushes its levels
 anyway. For the same reason a visit ends by closing the control socket, so that `serve()` returns and puts the
 level back, and the screen process gets SIGTERM only if it has not ended 2 seconds later. Without a takeover
-the keys are taken from Android: `input_take_keys()` grabs each button device with a volume key, and what else that device carries (on most
-phones the power key shares a chip with Volume Down) goes on to Android through a `/dev/uinput` copy with the
-same name and ids, so the same key layout. The copy's `phys` is `zygone`, and `input_open()` skips it. No
-uinput: the keys stay Android's, and there are two volumes as before. Headphones are not pinned, since
-Android's hearing limit for them is in `AudioService`.
+the keys are taken from Android: `input_take_keys()` grabs each button device, and what it carries besides the volume keys
+and Power goes on to Android through a `/dev/uinput` copy with the same name and ids, so the same key layout. The copy's
+`phys` is `zygone`, and `input_open()` skips it. No uinput: the keys stay Android's, and there are two volumes as before.
+Headphones are not pinned, since Android's hearing limit for them is in `AudioService`.
+
+Power without a takeover is `CONTROL_POWER`. The screen process, the system user, then has Android itself put the phone to
+sleep, or wake it (`Screen.sleepOrWake()`): `PowerManager.goToSleep()` with the power button's own reason, so Android
+locks by the same settings as always. Turning only the panel off, as a takeover does, would keep the processor awake, and
+a Zygone that died would leave a dark phone. `GO_TO_SLEEP_FLAG_NO_DOZE` leaves out the always-on display, which is a
+picture of SurfaceFlinger's with the guest's layer on top. The wake lock is let go meanwhile, so a phone that a call wakes
+goes back to sleep, and the first touch takes it again. The guest gets a tap of `KEY_SCREENLOCK`, not of `KEY_POWER`:
+Plasma answers that with its logout screen, and GNOME suspends. A desktop that connects as root gets neither.
 
 The menu's brightness never goes through `zygone`. The screen process sets it itself through Java's
 `Screen.brightness()`: with Android's UI up through `IDisplayManager.setBrightness()`, so Android keeps it as its

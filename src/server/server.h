@@ -61,6 +61,12 @@ void server_hide(struct server *server);
 /* A tap of the phone's Volume Up or Down for the window with the keyboard: its
  * desktop sets its own volume, and shows it. */
 void server_volume(struct server *server, bool up);
+/* A tap of the lock key some keyboards have, for the same window: the phone
+ * goes to sleep, and a desktop that has something on that key locks itself. Not
+ * the power key: Plasma asks whether to shut down, behind a dark panel. And not
+ * for a desktop that runs as root: Ubuntu 26.04's Plasma refuses root even with
+ * the right password (its /usr/lib/pam.d/kde), and nobody could unlock it. */
+void server_lock_key(struct server *server);
 /* The panel's brightness in percent, 1 to 100, as the menu shows it. */
 void server_brightness(struct server *server, int percent);
 /* Whether a monitor is plugged in, and whether the guest is shown on it. The

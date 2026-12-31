@@ -1585,22 +1585,26 @@ int main(int argc, char **argv) {
   }
 
   if (volume) {
-    /* The phone's volume keys, while the guest is shown: a press and a release
+    /* The phone's own keys, while the guest is shown: a press and a release
      * of each for the window with the keyboard, on a phone with no keyboard of
-     * its own. The fake panel taps Volume Up and then Down 1.5 seconds in. */
+     * its own. The fake panel taps Volume Up, Down and Power 1.5 seconds in. */
     wl_keyboard_add_listener(wl_seat_get_keyboard(seat), &keyboard_listener,
                              NULL);
     wl_surface_attach(surface, buffer(width, height, 0xff102030, false), 0, 0);
     wl_surface_commit(surface);
-    for (int i = 0; i < 60 && keys_count < 4; i++) {
+    const int taps = getuid() ? 6 : 4; /* root's desktop is not locked */
+    for (int i = 0; i < 60 && keys_count < 6; i++) {
       usleep(50000);
       settle(display);
     }
-    expect("taps heard", keys_count, 0, 4, 0);
+    expect("taps heard", keys_count, 0, taps, 0);
     expect("Volume Up, down and up", keys_got[0], keys_got[1],
            KEY_VOLUMEUP * 2 + 1, KEY_VOLUMEUP * 2);
     expect("Volume Down, down and up", keys_got[2], keys_got[3],
            KEY_VOLUMEDOWN * 2 + 1, KEY_VOLUMEDOWN * 2);
+    if (taps == 6)
+      expect("Power, as the lock key", keys_got[4], keys_got[5],
+             KEY_SCREENLOCK * 2 + 1, KEY_SCREENLOCK * 2);
     return failed;
   }
 

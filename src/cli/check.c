@@ -127,8 +127,8 @@ int check(void) {
       "Android's CPU does not speed up under a finger: it needs Android 11, "
       "and a power service that has the boost");
   row(uinput(), false, "uinput on Linux 4.5 or newer", "/dev/uinput",
-      "Without a takeover, the volume keys stay Android's and the two "
-      "volumes stack");
+      "Without a takeover, the volume keys and Power stay Android's, and the "
+      "two volumes stack");
   const char *floor = floor_found("");
   row(floor, false, "GPU floor", floor,
       "The GPU keeps its own pace, slower under a desktop: Zygone knows "

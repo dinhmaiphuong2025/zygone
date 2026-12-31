@@ -123,8 +123,12 @@ a shorter hold only turns that down a step. The quicker way is the bar on the sc
 If 5 seconds do nothing either, look for `Volume Down` in `/data/local/zygone/log`: Zygone writes it whenever a hold was
 long enough. If it is missing, [report it](#report-a-bug).
 
-**The power key brings up the desktop instead of the lock screen.** The desktop is on top of the lock screen too. Go back
-to Android before you lock the phone: see [Locking the phone](INSTALL.md#locking-the-phone).
+**The power key brings up the desktop instead of the lock screen.** The desktop is on top of the lock screen too. Android
+is locked under it, and the desktop can lock itself: see [Locking the phone](INSTALL.md#locking-the-phone).
+
+**The desktop's lock screen takes no password.** Its user has none: in a root shell of the container, `passwd NAME` gives
+it one. A desktop that runs as root may refuse root's too, and only a restart of the container ends that: see [Locking the
+desktop](INPUT.md#locking-the-desktop).
 
 **The desktop does not come back right after a takeover ended on Volume Down.** Nobody can connect for 5
 seconds after that. Restart its service then, as root in the container: `systemctl restart zygone-plasma`, or

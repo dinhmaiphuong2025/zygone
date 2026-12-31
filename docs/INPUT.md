@@ -129,12 +129,37 @@ plug in, a mouse types on Zygone's. Volume Down held for 5 seconds hides the des
 |---|---|---|
 | Volume Down | the desktop's volume down. Held for 5 seconds: Android's screen shows again, and the desktop waits for Zygone's [companion app](INSTALL.md#the-app) | the desktop's volume down. Held for 5 seconds: ends the visit, and Android comes back |
 | Volume Up | the desktop's volume up | the desktop's volume up |
-| Power | Android's own | turns the screen off and on |
+| Power | the phone sleeps with Android locked, and [the desktop can lock itself](#locking-the-desktop). Again: the phone wakes, on the desktop | turns the screen off and on |
 
 How loud that is: see [Sound](SOUND.md#how-loud). Back on Android without a takeover, the desktop stays
 connected and waits, drawing nothing, and the container's apps keep running.
 
+While the desktop is shown without a takeover, what Android does with Power held or pressed twice, such as its power
+menu, the camera or Emergency SOS, does not work. Go [back to Android](#zygones-menu) for those.
+
 Zygone does not take the touchscreen on a phone without a Volume Down key: there would be no way back.
+
+### Locking the desktop
+
+As it puts the phone to sleep, Power taps the lock key that some keyboards have, `XF86ScreenSaver`, for the desktop. It
+needs two things:
+
+1. **[A desktop that is not root](DESKTOPS.md#a-desktop-that-is-not-root).** As root it hears nothing of Power: some lock
+   screens, Plasma's on Ubuntu 26.04 among them, never let root back in.
+2. **A password for that user,** with `passwd NAME` in the container. The lock screen asks for it.
+
+What the key does is the desktop's to say:
+
+- **Plasma** locks itself, with nothing to set up.
+- **XFCE** does nothing until it is told to. In the desktop, with a locker such as `xfce4-screensaver` installed:
+
+  ```
+  xfconf-query -c xfce4-keyboard-shortcuts -p /commands/custom/XF86ScreenSaver -n -t string -s xflock4
+  ```
+
+- **Sway** the same, in its config: `bindcode 160 exec swaylock -f`. By its name Sway takes the key for another one.
+
+In a takeover Power only turns the screen off, and the desktop hears nothing of it.
 
 ---
 

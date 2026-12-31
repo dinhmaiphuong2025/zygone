@@ -290,7 +290,7 @@ static void hide_or_show(int fd, void *data) {
 }
 
 /* VOLUME: the phone's volume keys tapped 1.5 seconds in, as zygone's
- * CONTROL_VOLUME does. */
+ * CONTROL_VOLUME does, and its power key, as CONTROL_POWER does. */
 static void volume_taps(int fd, void *data) {
   (void)data;
   uint64_t expired;
@@ -298,6 +298,7 @@ static void volume_taps(int fd, void *data) {
     return;
   server_volume(server, true);
   server_volume(server, false);
+  server_lock_key(server);
 }
 
 static void leave(void *data) {

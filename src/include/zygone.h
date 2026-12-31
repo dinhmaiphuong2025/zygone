@@ -142,7 +142,7 @@ struct input {
   bool grabbed;                  /* touch is ours, and Android hears nothing */
   bool pressure;                 /* the touchscreen has ABS_MT_PRESSURE */
   int keys[MAX_KEYS], key_count; /* the phone's own buttons */
-  /* While the guest has the volume keys: for each grabbed button device with
+  /* While the guest has the phone's keys: for each grabbed button device with
    * other keys on it, a uinput copy that passes those to Android. -1 for
    * none. */
   int clones[MAX_KEYS];
@@ -163,9 +163,9 @@ void input_watch(struct input *input);
  * takeover Android is gone and would never switch it on: this does. */
 void input_wake_touch(const struct input *input);
 void input_close(struct input *input);
-/* The volume keys are the guest's: each button device with one is grabbed, and
- * what else it carries, Power on most phones, goes on to Android through a
- * uinput copy. False, and nothing taken, where a copy cannot be made. */
+/* The volume keys and Power are the guest's: each button device is grabbed, and
+ * what else it carries goes on to Android through a uinput copy. False, and
+ * nothing taken, where a copy cannot be made. */
 bool input_take_keys(struct input *input);
 void input_give_keys(struct input *input);
 /* Finds one keyboard, mouse, touchpad or pen that is new, and forgets those
@@ -177,7 +177,7 @@ bool input_new_device(struct input *input, int *fd, bool *keyboard, bool *mouse,
 struct pressed {
   bool volume_up, volume_down, volume_down_released, power;
 };
-/* Reads keys[index]. What is not a volume key goes on to its copy, if any. */
+/* Reads keys[index]. What is not the guest's goes on to its copy, if any. */
 struct pressed input_pressed(struct input *input,
                              int index); /* reads what is there */
 

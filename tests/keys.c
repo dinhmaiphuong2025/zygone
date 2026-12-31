@@ -18,12 +18,14 @@ static void expect(const char *what, bool got, bool want) {
   failed = 1;
 }
 
-static void send(int fd, int value) {
+static void send_key(int fd, uint16_t code, int value) {
   const struct input_event event = {
-      .type = EV_KEY, .code = KEY_VOLUMEDOWN, .value = value};
+      .type = EV_KEY, .code = code, .value = value};
   if (write(fd, &event, sizeof(event)) < 0)
     failed = 1;
 }
+
+static void send(int fd, int value) { send_key(fd, KEY_VOLUMEDOWN, value); }
 
 int main(void) {
   int headset[2], phone[2];
@@ -52,5 +54,19 @@ int main(void) {
   send(phone[1], 0);
   pressed = input_pressed(&input, 1);
   expect("until it is let go", pressed.volume_down_released, true);
+
+  int android[2];
+  struct input_event heard[4];
+  if (pipe(android) < 0)
+    return 1;
+  input.clones[1] = android[1];
+  send_key(phone[1], KEY_POWER, 1);
+  send_key(phone[1], KEY_POWER, 0);
+  send_key(phone[1], KEY_CAMERA, 1);
+  expect("Power is the guest's", input_pressed(&input, 1).power, true);
+  expect("and Android hears only the other key",
+         read(android[0], heard, sizeof(heard)) == sizeof(heard[0]) &&
+             heard[0].code == KEY_CAMERA,
+         true);
   return failed;
 }
