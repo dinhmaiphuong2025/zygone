@@ -115,8 +115,10 @@ gets the folder with a bind mount. All of it is in `src/session/session.c`, unle
   The modes let a container's own users in. On the phone, SELinux keeps everyone but root out: the folder is
   `system_data_file`, and on the Galaxy S10 (enforcing, 22 December 2026) `adb shell`'s `u:r:shell:s0` was
   refused even a `stat` of the socket.
-- **The bind** is Droidspaces', `/data/local/zygone/guest` to `/run/zygone`: the container's `bind_mounts`
-  setting, or `-B` on `start`, which Droidspaces saves there. A container that restarts gets the same folder
+- **The bind** is Droidspaces', `/data/local/zygone/guest` to `/run/zygone`: its `--zygone`, which it saves as the
+  container's `enable_zygone`, or `bind_mounts` and `-B`. A takeover starts its container with `--zygone`, and with `-B`
+  where Droidspaces has no such option or Anland's display is on (`container_start()` in `src/target/container.c`).
+  A container that restarts gets the same folder
   again, with the socket still listening, so nothing has to be made again. Until 22 December 2026 Zygone forked
   a child into the guest's namespaces to make the files in the guest's own `/run`, and a guest that restarted
   took the socket with it (`findings.md`).

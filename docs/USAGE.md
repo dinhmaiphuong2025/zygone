@@ -118,8 +118,9 @@ desktop that is shown` and returns 0, or a `refused:` line and returns 1:
 - `refused: it is not safe now, see /data/local/zygone/log`: see
   [Troubleshooting](TROUBLESHOOTING.md#messages-from-zygone).
 
-With `-n` Droidspaces starts the container with Zygone's folder bound to `/run/zygone` (its `-B` option, kept
-in the container's settings), stopping it first if it runs. The rest is on [Takeover](TAKEOVER.md).
+With `-n` Droidspaces starts the container with its [Zygone display](DESKTOPS.md#give-the-container-the-screen) on,
+stopping it first if it runs. Droidspaces 7.6.0 and older have none, and Anland's display cannot be on beside it: then the
+container gets the bind mount. Droidspaces keeps either in the container's settings. The rest is on [Takeover](TAKEOVER.md).
 
 ## clawd
 

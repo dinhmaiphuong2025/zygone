@@ -60,8 +60,7 @@ also one above Android's own limit. It is kept for the next takeover, and the de
   Trust it: its root can change the phone's whole network. Without host networking `zygone` warns that
   nothing joins a network while Android is gone.
 - **[A desktop that starts at boot](DESKTOPS.md#install-a-desktop),** once `/run/zygone/wayland-0` is there. The
-  takeover gives the container [the screen](DESKTOPS.md#give-the-container-the-screen) itself, with a bind mount, if
-  it does not have it.
+  takeover gives the container [the screen](DESKTOPS.md#give-the-container-the-screen) itself, if it does not have it.
 - **Network programs that stay off while Android is up,** or NetworkManager and Android fight over the Wi-Fi.
   This check tells them apart. As root in the container, put it at
   `/etc/systemd/system/NetworkManager.service.d/zygone.conf`, then run `systemctl daemon-reload`:
