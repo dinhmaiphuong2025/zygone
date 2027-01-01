@@ -15,8 +15,7 @@ Commands:
                             /data/local/zygone/guest, and a desktop that
                             connects is shown. The module runs it at boot
   takeover                  Stop Android's UI and show the desktop. -n NAME:
-                            that container starts, or restarts, with the folder
-                            bound in
+                            that container starts, or restarts, with the screen
   clawd [SECONDS]           Show Clawd, the test program, 30 seconds at first
   show [phone|monitor]      Show the desktop again after Back to Android, or
                             move it to a monitor that is plugged in, and back
@@ -44,9 +43,10 @@ Options:
   -f, --foreground          daemon: stay in the foreground
   -h, --help                Show this help
 
-A container sees the screen when /data/local/zygone/guest is bound to
-/run/zygone in it: a bind mount in its Droidspaces settings. Its desktop
-connects to /run/zygone/wayland-0. One container's desktop is shown at a time.
+A container sees the screen when Zygone display is on in its Droidspaces
+settings, or when /data/local/zygone/guest is bound to /run/zygone
+in it. Its desktop connects to /run/zygone/wayland-0.
+One container's desktop is shown at a time.
 Back to Android in the menu, or Volume Down held for 5 seconds, ends a takeover;
 without one, Android shows again and the desktop waits for 'zygone show'.
 Settings are kept, and a running zygone changes at once.
