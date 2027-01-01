@@ -128,10 +128,14 @@ final class Power {
             Object limits = SurfaceControl.class.getMethod("getDesiredDisplayModeSpecs", IBinder.class)
                     .invoke(null, display);
             String before = limits.toString();
+            // Limits it has already change nothing: a OnePlus Pad 2 Pro ran at 50 Hz under 120 to 120. So first those of
+            // the mode it is in, which makes the next ones new.
+            if (now != best)
+                allowOnly(display, limits, now, rate(now));
             System.err.println("refresh rate " + (allowOnly(display, limits, best, drawn) ? "held at " : "refused at ")
                     + drawn + " Hz, it was " + rate(now) + " with " + before);
             // Its word for it is no proof: right after the panel was turned off and on, a Galaxy A16 said 90 Hz and
-            // went on at 60. Limits it has already change nothing, so the step to the real rate comes first.
+            // went on at 60. So the real rate is measured, and stepped to first.
             for (int tries = 0; tries <= TRIES; tries++) {
                 Thread.sleep(1000);
                 if (mine != pins)
