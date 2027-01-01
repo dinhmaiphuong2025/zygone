@@ -47,6 +47,13 @@ as after a restart.
 If `zygone` dies, a watcher process that outlives it does every step of coming back. If the screen process
 dies, `zygone` brings Android back itself.
 
+## The refresh rate
+
+Android steers the panel's refresh rate, and in a takeover it is gone. So on Android 12 and later Zygone holds one rate
+until Android is back: the fastest that Android let apps draw at, or the one you pick with Refresh rate in
+[the menu's More](INPUT.md#zygones-menu) or [`zygone refresh`](USAGE.md#refresh). Any rate the panel has can be picked,
+also one above Android's own limit. It is kept for the next takeover, and the desktop is told the new rate.
+
 ## What the container needs
 
 - **A privileged container with host networking.** It runs the Wi-Fi itself, for example with NetworkManager.

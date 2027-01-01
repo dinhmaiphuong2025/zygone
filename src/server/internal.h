@@ -222,7 +222,7 @@ struct server {
     struct more {   /* what they show */
       int tab, row; /* the targets pressed: on the card, and in the list */
       bool osk, camera, under, follow;
-      int brightness, barred;
+      int brightness, barred, rate_count, hz;
       bool plugged, on;
     } more;
     int action, action_tab; /* what act() does, and on which tab */
@@ -230,8 +230,9 @@ struct server {
     int brightness;         /* the panel's, in percent: 0 for not known */
     int barred;             /* the turns the arrows leave out, a bit each */
     bool follow;            /* auto-rotate is on */
-    bool plugged, on;       /* a monitor is there, and the guest is on it */
-    int pointer; /* how wide menu_pointer()'s picture is, 0 while hidden */
+    int rates[RATES_MOST], rate_count; /* see server_rates() */
+    bool plugged, on; /* a monitor is there, and the guest is on it */
+    int pointer;      /* how wide menu_pointer()'s picture is, 0 while hidden */
     struct wl_event_source *idle_timer, *hold_timer;
   } menu;
   struct keyboard keyboard;

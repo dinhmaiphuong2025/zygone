@@ -36,6 +36,8 @@ Settings:
                             90,270 leaves out 0 and 180
   scale PERCENT             Show the picture larger, 50 to 300, 100 at first. Below
                             100, smaller and sharper
+  refresh HZ                The rate a takeover holds the panel at: one that it
+                            has, the fastest that Android uses at first
 
 Options:
   -n, --name=NAME           takeover: the Droidspaces container to start
@@ -180,6 +182,17 @@ Where it is stretched, a desktop with a scale setting of its own is sharp with t
 with `/data/local/zygone/bin/zygone scale 75` looks like 150 % with sharp text. `logcat -s zygone` says
 whether the desktop asked for the scale.
 
+## refresh
+
+`/data/local/zygone/bin/zygone refresh 144` holds the panel at 144 Hz in every
+[takeover](TAKEOVER.md#the-refresh-rate), from now on. The menu has the same as Refresh rate in
+[More](INPUT.md#zygones-menu). Without a takeover Android steers the panel, and the number waits for the next one.
+
+It has to be a rate that the panel has at the size it runs at. With another one the takeover holds the fastest rate
+that Android let apps draw at, as it does at first. `/data/local/zygone/log` has the panel's list, `the panel can
+refresh at`, and what it really does, `the panel refreshes at`. Android 12 and later: before that the phone keeps to
+its own rate.
+
 ## show
 
 Shows the desktop again after Back to Android without a takeover, as it was. Prints `shown`, also when it was
@@ -226,7 +239,7 @@ Prints `running, pid N, log in /data/local/zygone/log`, or `not running`.
 
 ## From inside the guest
 
-The four settings, brightness and the camera area are also in [Zygone's menu](INPUT.md#zygones-menu). From a
+These settings, brightness and the camera area are also in [Zygone's menu](INPUT.md#zygones-menu). From a
 terminal in the desktop, with no root, write one line into the pipe `/run/zygone/control`:
 
 ```
@@ -234,6 +247,7 @@ echo "touchpad on" > /run/zygone/control       # or off
 echo "mouse 60" > /run/zygone/control
 echo "rotate 90" > /run/zygone/control
 echo "scale 150" > /run/zygone/control
+echo "refresh 120" > /run/zygone/control       # in a takeover, one of the panel's rates
 echo "brightness 70" > /run/zygone/control     # 1 to 100, as Android's slider
 echo "cutout on" > /run/zygone/control         # the desktop gets the camera's strip, or off
 ```
@@ -261,6 +275,7 @@ In `/data/local/zygone`:
 | `monitor` | The monitor a desktop was moved to last, by SurfaceFlinger's id. |
 | `turn-monitor`, `zoom-monitor` | What `rotate` and `scale` kept on a monitor. |
 | `on-monitor` | There while the desktop is on a monitor, so the next daemon gives it back if this one is killed. |
+| `refresh` | The rate that was picked for takeovers, in Hz. No file: the fastest that Android uses. |
 | `cutout`, `button` | "Use the camera area", and where the menu's bar was put. |
 | `rotation` | Android's own auto-rotate setting, while Zygone holds it. |
 | `zygone.jar`, `libzygone.so`, `virgl-server`, `sensors.so` | The screen process, the VirGL server, and what lets the sensor service run by itself, unpacked at each start of the daemon and removed at its end. |

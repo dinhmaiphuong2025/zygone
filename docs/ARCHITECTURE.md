@@ -279,13 +279,17 @@ panel, `AChoreographer`'s. While that is off, SurfaceFlinger makes one up, a tic
 A takeover that began during a visit and ends on Volume Down is followed by 5 seconds in which nobody can
 connect, so a desktop that restarts itself does not take the panel right back.
 
-Settings take one of two ways in. `zygone mouse`, `touchpad`, `rotate`, `auto-rotate`, `orientations` and `scale`
-write their number into a file in `/data/local/zygone` and send the running `zygone` `SIGUSR1`. A line in the guest's
+Settings take one of two ways in. `zygone mouse`, `touchpad`, `rotate`, `auto-rotate`, `orientations`, `scale` and
+`refresh` write their number into a file in `/data/local/zygone` and send the running `zygone` `SIGUSR1`. A line in the guest's
 `/run/zygone/control`, which is `/data/local/zygone/guest/control` on the phone, is read by the server
 (`settings.c`), which drops whatever is not exactly a setting and sends `SCREEN_SETTING`, only the last of each
 kind in 50 ms, so that a flood cannot keep `zygone` writing. `zygone` checks the range again and writes the same file. After a command it sends
 the kept settings to the screen process, after a line in the pipe or a tap in the menu only that one, and the screen
 process applies them at once.
+
+`refresh` is for takeovers alone. `CONTROL_SHOW` and `CONTROL_WAKE` carry it beside Android's fastest rate, and the
+screen process asks SurfaceFlinger which rates the panel has. `Power.pinRefreshRate()` allows one of them alone, with
+the call system_server sets its own limits with, measures what the panel really does, and steps it again if it is wrong.
 
 Auto-rotate reads the accelerometer in the screen process, on a thread of its own (`tilt.c`), and only while the
 guest is seen. `tilt.h` makes a turn of it once one way up has lasted 0.3 seconds. The screen process sends that as
