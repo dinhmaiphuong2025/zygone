@@ -118,6 +118,12 @@ it on the panel**.
 
 A microphone for the guest, off by default. Droidspaces ships the binary and shows a button.
 
+- **A monitor faster than the phone, after 2.0.0.** Pictures go by the clock of the phone's own screen, also those for a
+  monitor. So a 60 Hz phone gives a 144 Hz monitor 60 a second, though the desktop is told 144. That is from the code,
+  and was not measured. The pictures should go by the monitor's own clock while the desktop is on it.
+- **A monitor in a takeover, after 2.0.0.** Android finds the cable, picks the mode and sets the display up, and in a
+  takeover it is gone, so the desktop is always on the phone's screen. Zygone would do all three through
+  SurfaceFlinger, which still runs, and its refresh rate could then be picked like the phone's. Not tried yet.
 - **Back to the guest in one tap.** Without a takeover, Back to Android hides the guest and `zygone show` brings it
   back (done, 19 December). From Android itself a small app does it, with its icon and a Quick Settings tile (done,
   22 December). It is Zygone's own and not Droidspaces', as a chroot has no Droidspaces. Not a volume-key gesture:
