@@ -310,6 +310,13 @@ a touchpad,
 `zwp_pointer_constraints_v1` (its locks are never turned on), `wl_data_device_manager` 3, and `zwp_linux_dmabuf_v1` 4
 on a phone with a render node.
 
+- `zygone screenshot` or More, Screenshot in the menu asks the daemon, which opens a temporary file under
+  `/data/media/0/DCIM/Screenshots` and passes the descriptor in `CONTROL_SCREENSHOT`. The screen process composes
+  the guest's scene with `render()`, adds the keyboard when it is shown with `osk_capture()`, encodes a PNG with
+  zlib (`shot.c`) and answers `SCREEN_SCREENSHOT`; the daemon renames the file on success and asks MediaStore to
+  index it when Android's UI is up. The menu and button layers are not included. A menu request uses
+  `SCREEN_TAKE_SHOT` instead of `/data/local/zygone/request`.
+
 - Every window gets the whole panel. A desktop is one window.
 - A window that draws at a whole scale, up to 8, gets the panel in its own units, and its pixels are the panel's. So a desktop's
   own scale setting works, in whole numbers.

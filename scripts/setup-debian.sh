@@ -20,13 +20,14 @@ apt-get update
 # autoconf, automake and libtool make libffi's configure, which also wants a
 # macro out of libltdl-dev. libwayland-bin is wayland-scanner. python3 and
 # xwayland are for the tests, libx11-6 for test_x11.py. python3-yaml is for
-# virglrenderer's list of formats, and libegl-dev for a header that libepoxy wants
+# virglrenderer's list of formats, libegl-dev for a header that libepoxy wants,
+# and zlib1g-dev for the screenshot PNGs.
 apt-get install -y --no-install-recommends ca-certificates git make zip gcc libc6-dev \
 	musl-dev:arm64 musl-dev:armhf gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf \
 	linux-libc-dev:arm64 linux-libc-dev:armhf \
 	autoconf automake libtool libltdl-dev libwayland-bin \
 	openjdk-21-jdk-headless sdkmanager \
-	clang-format python3 python3-yaml xwayland libx11-6 libegl-dev
+	clang-format python3 python3-yaml xwayland libx11-6 libegl-dev zlib1g-dev
 
 # The musl cross compilers are Debian's own musl and cross gcc behind a
 # <triplet>-gcc on PATH, as Droidspaces' debian-musl-cross.sh makes them.

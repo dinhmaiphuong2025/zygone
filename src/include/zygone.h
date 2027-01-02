@@ -10,6 +10,8 @@
 
 #define ZG_VERSION "2.0.0"
 #define ZG_DIR "/data/local/zygone"
+/* Android's internal storage, as the root daemon sees it. */
+#define ZG_PICTURES "/data/media/0/DCIM/Screenshots"
 
 /* The terminal's colours, as Droidspaces has them */
 #define C_RESET "\033[0m"
@@ -207,6 +209,7 @@ int session_refresh(int hz);     /* the same, for takeovers */
 /* The same: a bit for each one left out, as in CONTROL_TURNS. */
 int session_orientations(int barred);
 int session_auto_rotate(bool on);
+int session_screenshot(void); /* save a PNG of the guest to Android storage */
 
 /* cli/check.c */
 int check(void);

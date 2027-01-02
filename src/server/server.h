@@ -32,6 +32,8 @@ struct server_events {
   void (*menu)(void *data);
   /* "Move" in the menu, to the monitor or back. May be NULL. */
   void (*move)(void *data);
+  /* "Screenshot" in the menu. May be NULL. */
+  void (*screenshot)(void *data);
   void *data;
   /* How long the panel stays ours with no window. Desktops restart parts of
    * themselves. */
@@ -81,6 +83,12 @@ void server_auto(struct server *server, bool on);
  * them from two on. */
 #define RATES_MOST 16
 void server_rates(struct server *server, const int *rates, int count);
+/* Writes the guest's picture as a PNG to fd, which it always closes. Zygone's
+ * own menu and button are not part of it; its keyboard is when shown. */
+bool server_screenshot(struct server *server, int fd);
+/* Composes Zygone's keyboard into an already rendered screenshot. */
+void osk_capture(struct server *server, uint32_t *pixels, int width,
+                 int height);
 /* The panel's size or turn changed: windows and outputs are told. */
 void server_resized(struct server *server);
 /* fd gives struct input_event from a multi-touch screen whose axes end at max_x

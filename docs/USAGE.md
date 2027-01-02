@@ -21,6 +21,7 @@ Commands:
                             move it to a monitor that is plugged in, and back
   stop                      End the daemon, and a takeover with it
   status                    Say whether the daemon runs, and where its log is
+  screenshot                Save a PNG of the desktop to DCIM/Screenshots in Android's storage
   help                      Show this help
 
 Settings:
@@ -72,6 +73,9 @@ Settings are kept, and a running zygone changes at once.
   shown a short press of a volume key is the desktop's volume: see [Sound](SOUND.md#how-loud).
 - **After a takeover of a desktop that was already shown ends on Volume Down,** nobody can connect for 5
   seconds, so a desktop that restarts itself does not take the screen right back.
+- **Screenshots** are composed by Zygone, not SurfaceFlinger, and written under
+  `/data/media/0/DCIM/Screenshots`, visible as `/sdcard/DCIM/Screenshots`. Zygone's menu and button are not
+  part of the PNG; its keyboard is included while it is shown.
 
 ## check
 
@@ -127,6 +131,22 @@ container gets the bind mount. Droidspaces keeps either in the container's setti
 `/data/local/zygone/bin/zygone clawd 60` shows him for 60 seconds, 30 without a number. Clawd is an ordinary
 Wayland program that tests the whole path without a desktop. He connects to the daemon's socket, starting the
 daemon first if none runs, and `clawd` ends with him. While a container's desktop is shown he is refused.
+
+## screenshot
+
+```
+/data/local/zygone/bin/zygone screenshot
+```
+
+Saves a PNG of the desktop Zygone is showing. Zygone composes the picture itself from the guest's surfaces,
+the cursor and its own keyboard when that is up, without asking SurfaceFlinger for a screenshot, so it also
+works in a takeover. Zygone's menu and button are not part of the PNG. The same picture can be saved from
+[Zygone's menu](INPUT.md#zygones-menu), More, Screenshot, without a shell while the desktop is shown.
+
+The file goes to `/data/media/0/DCIM/Screenshots`, which Android shows as
+`/sdcard/DCIM/Screenshots/zygone-YYYYMMDD-HHMMSS.png`. It prints `saved PATH` and returns 0, or a `refused:`
+line and returns 1 when no desktop is shown or the file cannot be written. Without a takeover, MediaStore is
+asked to index it at once; in a takeover it is indexed when Android's UI comes back.
 
 ## mouse
 
@@ -268,7 +288,7 @@ In `/data/local/zygone`:
 | `log.old` | The same from the daemon before this one, so after a crash that restarted the phone it is still there. |
 | `boot.log`, `boot.err` | What the module's boot script did at the last boot, and what its `daemon` command said to it. |
 | `lock` | Held while the daemon runs. It holds the process id. |
-| `request`, `answer` | What a `takeover` or `show` command asked the daemon, and its answer. |
+| `request`, `answer` | What `takeover`, `show` and `screenshot` asked the daemon, and its answer. |
 | `floor` | The GPU's lowest clock from before a desktop held it up, for the next daemon if this one is killed. |
 | `mouse`, `touchpad`, `turn`, `zoom` | What the `mouse`, `touchpad`, `rotate` and `scale` commands kept, or the menu or the guest's `control` pipe. |
 | `auto` | 1 if the picture turns with the phone. |
@@ -289,6 +309,9 @@ In `/data/local/zygone/guest`, seen in the container as `/run/zygone`, the recom
 | `speaker` | A pipe for sound. See [Sound](SOUND.md). |
 | `virgl` | The socket of the VirGL server. See [GPU](GPU.md). |
 | `control` | A pipe for settings. See [From inside the guest](#from-inside-the-guest). |
+
+PNGs from `zygone screenshot` are in `/data/media/0/DCIM/Screenshots`, which Android shows as
+`/sdcard/DCIM/Screenshots`.
 
 ## Exit codes
 

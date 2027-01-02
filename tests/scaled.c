@@ -502,6 +502,15 @@ static void settle(struct wl_display *display) {
 
 /* The kernel stamps each. What is sent here is 50 ms after the one before, plus
  * what its own time says. */
+static void ask_shot(void) {
+  const char *path = getenv("SHOT_TRIGGER");
+  if (!path)
+    return;
+  const int fd = open(path, O_WRONLY | O_CLOEXEC);
+  if (fd < 0 || write(fd, "1", 1) != 1)
+    perror(path);
+  close(fd);
+}
 static void send_events(const char *path, const struct input_event *events,
                         size_t bytes) {
   static int64_t ms;
@@ -826,6 +835,7 @@ int main(int argc, char **argv) {
              hidden = argc > 8 && !strcmp(argv[7], "hidden"),
              volume = argc > 7 && !strcmp(argv[7], "volume"),
              keyboard = argc > 7 && !strcmp(argv[7], "keyboard"),
+             extras = argc > 7 && !strcmp(argv[7], "extras"),
              under = argc > 7 && !strcmp(argv[7], "under"),
              sharp = argc > 8 && !strcmp(argv[7], "sharp"),
              kwin = argc > 7 && !strcmp(argv[7], "kwin"),
@@ -835,7 +845,7 @@ int main(int argc, char **argv) {
                           !late && !gone && !turned && !turning && !viewport &&
                           !pixel && !liar && !menu && !more && !ghost &&
                           !moving && !hidden && !volume && !keyboard &&
-                          !(sharp && argc < 10),
+                          !extras && !(sharp && argc < 10),
              direct = gpu_memory && !strcmp(argv[7], "direct"),
              four = gpu_memory && !strcmp(argv[7], "four");
   int width = atoi(argv[5]), height = atoi(argv[6]);
@@ -1640,6 +1650,10 @@ int main(int argc, char **argv) {
            panel_at(seen, width, width / 2, 0) == 0xff204060u,
            panel_at(seen, width, width / 2, height - tall - 1) == 0xff204060u,
            1, 1);
+    if (getenv("SHOT_TRIGGER")) {
+      ask_shot();
+      settle(display);
+    }
     /* A menu opened downwards from its bottom line: not under the keyboard. */
     struct xdg_positioner *place = xdg_wm_base_create_positioner(base);
     xdg_positioner_set_size(place, 100, 200);
@@ -2293,6 +2307,35 @@ int main(int argc, char **argv) {
     return failed;
   }
 
+  if (extras) {
+    /* More's Screenshot row asks for a picture and closes the card. */
+    wl_surface_attach(surface, buffer(width, height, 0xff102030, false), 0, 0);
+    wl_surface_commit(surface);
+    settle(display);
+    const double u = menu_u(width, height);
+    double bx, by, cx, cy;
+    menu_button_at(width, height, 0, MENU_RIGHT, MENU_PLACE, &bx, &by);
+    menu_card_at(width, height, bx, by, &cx, &cy);
+    const int lx = (int)(cx + (MENU_LIST_X + 100) * u),
+              ly = (int)(cy + (MENU_LIST_Y + MENU_ROW_H * 2.5) * u);
+    tap_at(argv[3], (int)bx, (int)by);
+    settle(display);
+    tap_at(argv[3], (int)(cx + (menu_tab_x(MENU_MORE) + MENU_TAB_W / 2.0) * u),
+           (int)(cy + (MENU_TAB_Y + MENU_TAB_H / 2.0) * u));
+    settle(display);
+    finger_at(argv[3], 0, lx, ly, true);
+    finger_at(argv[3], 0, lx, ly - (int)(140 * u), true);
+    finger_at(argv[3], 0, -1, 0, true);
+    settle(display);
+    const int scrolled = 140 - MENU_SLOP;
+    tap_at(argv[3], lx,
+           (int)(cy +
+                 (MENU_LIST_Y + MENU_ROW_H * 5 - scrolled + MENU_ROW_H / 2.0) *
+                     u));
+    settle(display);
+    return failed;
+  }
+
   if (more) {
     /* The menu's More list, on a phone whose camera takes the TOP lines above
      * the glass: Return is at the top, and "Use the camera area" gives the
@@ -2327,7 +2370,7 @@ int main(int argc, char **argv) {
       for (int i = 0; i <= 40; i++) {
         burst[n++] = (struct input_event){.type = EV_ABS,
                                           .code = ABS_MT_POSITION_Y,
-                                          .value = ly - (int)(i * 4 * u)};
+                                          .value = ly - (int)(i * 5 * u)};
         burst[n++] = (struct input_event){.type = EV_SYN, .code = SYN_REPORT};
       }
       burst[n++] = (struct input_event){

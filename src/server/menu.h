@@ -78,6 +78,7 @@ enum menu_row {
   MENU_AUTO,
   MENU_TURNS, /* the orientations */
   MENU_REFRESH,
+  MENU_SCREENSHOT,
   MENU_BRIGHTNESS,
   MENU_ROWS
 };

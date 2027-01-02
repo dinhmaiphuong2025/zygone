@@ -13,17 +13,19 @@
  * zygone answers with CONTROL_SHOW once the panel is ours, and sends the others
  * after that. But CONTROL_CLIENT comes first of all, CONTROL_GPU any time, as
  * the answer to SCREEN_GPU, and so do the settings: a command, the menu or the
- * guest may change them. */
+ * guest may change them. The menu may also ask for a screenshot. */
 enum screen_type {
   SCREEN_PICTURE,
-  SCREEN_GPU,       /* this guest program draws with the GPU */
-  SCREEN_ACTIVE,    /* a frame or a touch, at most every ACTIVE_MS */
-  SCREEN_SETTING,   /* the guest asked for one through its control pipe */
-  SCREEN_LEAVE,     /* "Back to Android" in the menu */
-  SCREEN_UNPLUGGED, /* the monitor the guest is shown on is gone */
-  SCREEN_MENU,      /* it opened: is a monitor plugged in? CONTROL_MONITOR */
-  SCREEN_MOVE,      /* "Move" in the menu: to the other screen */
-  SCREEN_TILT,      /* auto-rotate: the phone was turned, to value */
+  SCREEN_GPU,        /* this guest program draws with the GPU */
+  SCREEN_ACTIVE,     /* a frame or a touch, at most every ACTIVE_MS */
+  SCREEN_SETTING,    /* the guest asked for one through its control pipe */
+  SCREEN_LEAVE,      /* "Back to Android" in the menu */
+  SCREEN_UNPLUGGED,  /* the monitor the guest is shown on is gone */
+  SCREEN_MENU,       /* it opened: is a monitor plugged in? CONTROL_MONITOR */
+  SCREEN_MOVE,       /* "Move" in the menu: to the other screen */
+  SCREEN_TILT,       /* auto-rotate: the phone was turned, to value */
+  SCREEN_TAKE_SHOT,  /* "Screenshot" in the menu */
+  SCREEN_SCREENSHOT, /* answer to CONTROL_SCREENSHOT: value is 1 if written */
 };
 
 /* InputDispatcher pokes the power HAL no more often for Android's own touches.
@@ -82,6 +84,8 @@ enum control_type {
   CONTROL_POWER,      /* the power key, with Android's UI up: the phone goes to
                          sleep, or wakes */
   CONTROL_REFRESH,    /* the rate a takeover holds the panel at */
+  CONTROL_SCREENSHOT, /* with the descriptor of the PNG file to fill; pid is
+                         the shot's number, which SCREEN_SCREENSHOT returns */
 };
 
 /* A real touchpad: where its axes begin and how long they are, in its own

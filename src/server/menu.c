@@ -44,6 +44,7 @@ enum target {
   FASTER,
   CUTOUT,
   KEYBOARD_ROW,
+  SCREENSHOT_ROW,
   AUTO,
   TURNS, /* + 0 to 3, for 0, 90, 180 and 270 */
   /* A finger that went down on the list and moved: it scrolls. */
@@ -74,6 +75,7 @@ enum glyph {
   SUN,
   NOTCH,    /* a phone with its camera's notch */
   KEYBOARD, /* a keyboard's outline, its keys and space */
+  SHOT,     /* a picture frame, with a hill and a sun */
   MONITOR,  /* one on its foot */
   LYING,    /* a phone on its side */
   TILTED,   /* a phone at an angle, with an arrow past each end */
@@ -186,6 +188,13 @@ static void glyph(const struct canvas *c, enum glyph which, double x, double y,
     for (int i = 0; i < 4; i++)
       draw_circle(c, x + (6 + 4 * i) * s, y + 10 * s, s, ink);
     LINE(8, 14, 16, 14, 2);
+    break;
+  case SHOT:
+    OUTLINE(3, 5, 21, 19, 2.5, 1.75);
+    draw_circle(c, x + 8 * s, y + 9.5 * s, 1.5 * s, ink);
+    LINE(5.5, 16.5, 10, 12, 1.75);
+    LINE(10, 12, 14, 16, 1.75);
+    LINE(14, 16, 17, 13.5, 1.75);
     break;
   case MONITOR:
     OUTLINE(2, 4, 22, 17, 2.5, 1.75);
@@ -515,6 +524,8 @@ static void more_row(const struct canvas *c, const struct server *server,
     step_row(c, u, t, HERTZ, "Refresh rate", value, target == SLOWER,
              target == FASTER, next_rate(server, false) == panel->hz,
              next_rate(server, true) == panel->hz);
+  } else if (row == MENU_SCREENSHOT) {
+    key_row(c, u, t, target == SCREENSHOT_ROW, SHOT, "Screenshot", "Save");
   } else {
     const int percent = server->menu.brightness;
     char value[16];
@@ -547,6 +558,7 @@ static void row_again(const struct server *server, double u, int target,
                     : target == MOVE                         ? MENU_SCREEN
                     : target == KEYBOARD_ROW                 ? MENU_KEYBOARD
                     : target == CUTOUT                       ? MENU_CAMERA
+                    : target == SCREENSHOT_ROW               ? MENU_SCREENSHOT
                     : target == AUTO                         ? MENU_AUTO
                     : target >= TURNS && target < SCROLL     ? MENU_TURNS
                     : target == SLOWER || target == FASTER   ? MENU_REFRESH
@@ -947,6 +959,8 @@ static int card_target(const struct server *server, double x, double y) {
       return KEYBOARD_ROW;
     if (row == MENU_CAMERA && has_camera(server->panel))
       return CUTOUT;
+    if (row == MENU_SCREENSHOT)
+      return SCREENSHOT_ROW;
     if (row == MENU_AUTO)
       return AUTO;
     if (row == MENU_TURNS) /* the last one that is on stays on */
@@ -1042,6 +1056,11 @@ static void act(void *data) {
     menu_draw(server);
     if (server->events.move)
       server->events.move(server->events.data);
+  } else if (action == SCREENSHOT_ROW) {
+    server->menu.open = false;
+    menu_draw(server);
+    if (server->events.screenshot)
+      server->events.screenshot(server->events.data);
   } else if (action == DIMMER || action == BRIGHTER) {
     const int now = server->menu.brightness;
     ask(server, CONTROL_BRIGHTNESS,
