@@ -1,0 +1,67 @@
+name: Clown filter
+
+# Closes an issue that is not in English, one whose writer ticked the clown box,
+# and a feature request for what the README's "What Zygone is not" rules out.
+# A bug report is never closed for its words: a swipe that fails is a real bug.
+on:
+  issues:
+    types: [opened]
+
+permissions: {}
+
+jobs:
+  filter:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+    - name: Check for clowns
+      uses: actions/github-script@v7
+      with:
+        script: |
+          const issue = context.payload.issue;
+          if (issue.author_association === "OWNER") return;
+          const body = issue.body || "";
+
+          // What the reporter wrote: the form's own headings and checkboxes,
+          // code and links do not count.
+          const prose = body
+            .replace(/```[\s\S]*?```/g, " ")
+            .replace(/`[^`\n]*`/g, " ")
+            .replace(/^\s*#{1,6} .*$/gm, " ")
+            .replace(/^\s*- \[[ xX]\] .*$/gm, " ")
+            .replace(/https?:\/\/\S+/g, " ");
+
+          // shortcut: counts scripts, so it misses Spanish or Vietnamese, add
+          // a word list when one shows up
+          const nonLatinShare = text => {
+            const letters = text.match(/\p{L}/gu) || [];
+            const nonLatin = letters.filter(c => !/\p{Script=Latin}/u.test(c));
+            return letters.length ? nonLatin.length / letters.length : 0;
+          };
+
+          const why = "https://github.com/ravindu644/zygone/blob/main/README.md#what-zygone-is-not";
+          const unwanted = new RegExp([
+            /\bgestures?\b|\bswip(e|es|ing)\b|\bshortcuts?\b|\bhot ?keys?\b|\boverlays?\b/,
+            /\b(on-?screen|virtual|touch|floating)\s+(game\s*)?(controls?|controllers?|buttons?|(game)?pads?|joysticks?)\b/,
+            /\bkey\s?mapp(er|ing)\b|termux[: -]*x11|\bwinlator\b|\banland\b/,
+            /\b(remove|hide|disable|get rid of)\b.{0,30}(?<!\b(status|navigation|nav|task|tool|title)[ -]?)\bbar\b/,
+          ].map(r => r.source).join("|"), "i");
+
+          let comment, clown = true;
+          if (nonLatinShare(issue.title) > 0.5 || nonLatinShare(prose) > 0.35) {
+            clown = false;
+            comment = "🌐 **English only.**\n\nIssues must be written in English, so this one is closed. Open a new one in English.";
+          } else if (/\[[xX]\]\s*I admit that I am a clown/i.test(body)) {
+            comment = "🤡 **Clown detected.**\n\nYou ticked the box that says you have not read the rules, so this issue is closed. Honk honk! 🧤";
+          } else if (/^### What should Zygone do\?/m.test(body) && unwanted.test(`${issue.title}\n${prose}`)) {
+            comment = `🤡 **Zygone is not Termux:X11.**\n\nGestures, shortcuts and overlays belong to your desktop, and the bar stays. See [What Zygone is not](${why}). This issue is closed. If you asked for something else, say so here. 🧤`;
+          } else {
+            return;
+          }
+
+          const here = { ...context.repo, issue_number: issue.number };
+          await github.rest.issues.createComment({ ...here, body: comment });
+          await github.rest.issues.update({ ...here, state: "closed", state_reason: "not_planned" });
+          // last, so a label that fails leaves the issue closed
+          if (clown) await github.rest.issues.addLabels({ ...here, labels: ["clown"] });

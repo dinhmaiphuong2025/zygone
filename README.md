@@ -89,6 +89,20 @@ For developers: [architecture](docs/ARCHITECTURE.md) (how it works), [roadmap](R
 [findings](findings.md), [toolchains](TOOLCHAINS.md), the [research](docs/research/README.md) behind the
 design, and [AGENTS.md](AGENTS.md) for the build, the tests and the rules.
 
+## What Zygone is not
+
+Zygone is a display compositor, not an app like Termux:X11, Anland or Winlator. It is meant to feel like a real
+Linux phone, so what you touch is the desktop's, and Zygone keeps out of its way.
+
+- **The bar on the screen's edge stays.** It is the one way to [Zygone's menu](docs/INPUT.md#zygones-menu) by touch, and
+  it does not depend on the desktop. It can be dragged along the edge or to the other one.
+- **No new gestures or shortcuts for Zygone itself,** such as a swipe that opens its keyboard or goes back to Android.
+  Volume Down held for 5 seconds already goes back. Every swipe belongs to the desktop: on one made for phones, a swipe
+  up goes to the home screen, and a gesture of Zygone's would take it away.
+- **No on-screen game controls or other overlays.** On a Linux phone those are apps. Install one in the container.
+
+An issue or a pull request that asks for one of these gets closed.
+
 ## Credits
 
 - [Wayland](https://gitlab.freedesktop.org/wayland/wayland), whose libwayland the server is built on, under

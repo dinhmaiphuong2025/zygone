@@ -3,6 +3,8 @@ description: Something in Zygone does not work
 title: "[Bug]: "
 labels: [bug]
 
+# GitHub fills in the first option of a dropdown that takes one answer, so each
+# takes several: those start empty, and "required" makes people choose.
 body:
   - type: markdown
     attributes:
@@ -12,7 +14,7 @@ body:
         Before you write:
         1. Update to the [latest release](https://github.com/ravindu644/zygone/releases/latest) and see if it still happens.
         2. Look for your symptom in [Troubleshooting](https://github.com/ravindu644/zygone/blob/main/docs/TROUBLESHOOTING.md).
-        3. Make it happen again, then [collect the logs](https://github.com/ravindu644/zygone/blob/main/docs/TROUBLESHOOTING.md#report-a-bug) right after. It is one paste in a root shell.
+        3. Make it happen again, then [collect the logs](https://github.com/ravindu644/zygone/blob/main/docs/TROUBLESHOOTING.md#report-a-bug) right after. It is one paste in a root shell. If the phone hung or restarted, paste it as soon as Android is back: the logs from before the restart are collected too.
 
   - type: input
     id: version
@@ -52,12 +54,14 @@ body:
   - type: dropdown
     id: clawd
     attributes:
-      label: Does Clawd show?
-      description: Run `/data/local/zygone/bin/zygone clawd` with no desktop shown. It tells a problem of Zygone's from one of the desktop's.
+      label: Does the test animation (Clawd) show?
+      description: Clawd is a small crab that Zygone draws by itself. Run `/data/local/zygone/bin/zygone clawd` with no desktop shown. It tells a problem of Zygone's from one of the desktop's.
+      multiple: true
       options:
         - "Yes, it shows and moves"
         - "It shows, but something is wrong with it"
         - "No, nothing shows"
+        - "Not tested"
     validations:
       required: true
 
@@ -65,10 +69,12 @@ body:
     id: mode
     attributes:
       label: When does it happen?
+      description: Choose every one where you saw it.
+      multiple: true
       options:
         - With Android running (no takeover)
         - In a takeover
-        - Both
+        - I tested only one of them
     validations:
       required: true
 
@@ -86,7 +92,7 @@ body:
       label: Steps to make it happen
       placeholder: |
         1. Start the container, the desktop shows
-        2. Hold Volume Down for 5 seconds
+        2. Turn the picture in Zygone's menu
         3. ...
     validations:
       required: true
@@ -104,9 +110,18 @@ body:
     attributes:
       label: Before you send it
       options:
+        - label: It is a bug, and not a request for gestures, shortcuts, overlays or a desktop without the bar, see [What Zygone is not](https://github.com/ravindu644/zygone/blob/main/README.md#what-zygone-is-not).
+          required: true
         - label: It happens on the latest release.
           required: true
         - label: I looked through Troubleshooting and the open and closed issues.
           required: true
-        - label: The logs are attached, and were collected right after it happened.
+        - label: The logs are attached, and were collected right after it happened, or right after the restart.
           required: true
+
+  - type: checkboxes
+    id: clown
+    attributes:
+      label: Read this one before you tick it
+      options:
+        - label: I admit that I am a clown for checking this box, confirming I have NOT read these rules.

@@ -7,6 +7,15 @@ body:
   - type: markdown
     attributes:
       value: |
+        > [!CAUTION]
+        > ![No gestures. No overlays. The bar stays.](https://img.shields.io/badge/NO_GESTURES._NO_OVERLAYS._THE_BAR_STAYS.-red?style=for-the-badge)
+        >
+        > **THE BAR ON THE SCREEN'S EDGE WILL NOT BE REMOVED.** IT IS THE WAY TO ZYGONE'S MENU.
+        >
+        > **NO NEW GESTURES OR SHORTCUTS TO OPEN ZYGONE'S KEYBOARD, GO BACK TO ANDROID OR ANYTHING ELSE. NO ON-SCREEN GAME CONTROLS OR OTHER OVERLAYS.** EVERY SWIPE BELONGS TO YOUR LINUX DESKTOP, NOT TO THE COMPOSITOR.
+        >
+        > ZYGONE IS NOT TERMUX:X11, ANLAND OR WINLATOR. AN ISSUE THAT ASKS FOR THESE GETS CLOSED. [WHY](https://github.com/ravindu644/zygone/blob/main/README.md#what-zygone-is-not)
+
         **In English, one idea per issue.** Zygone never starts, names or patches a desktop: a setting or a fix for one belongs to that desktop. What is already planned is in the [roadmap](https://github.com/ravindu644/zygone/blob/main/ROADMAP.md).
 
   - type: textarea
@@ -28,5 +37,14 @@ body:
     attributes:
       label: Before you send it
       options:
+        - label: It is not a gesture, a shortcut, an on-screen control or another overlay, and it does not remove the bar.
+          required: true
         - label: It is not in the roadmap, nor in the open and closed issues.
           required: true
+
+  - type: checkboxes
+    id: clown
+    attributes:
+      label: Read this one before you tick it
+      options:
+        - label: I admit that I am a clown for checking this box, confirming I have NOT read these rules.
